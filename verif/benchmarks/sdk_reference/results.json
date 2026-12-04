@@ -1,0 +1,788 @@
+{
+  "source": "sdk-examples/benchmarks/fft-1d-2d (copied, never modified)",
+  "sdk": "Cerebras SDK 2.10.1, cslc --arch=wse3, SdkRuntime simulator",
+  "timing": "per-PE TSC: enable_tsc + get_timestamp(__benchmark_start) on entry to the launched f_fft (2D: first entry only), get_timestamp(__benchmark_stop) + disable_tsc right before @activate(EXIT) (2D: second f_fft after the transpose); 3 x u16 per PE read with MEMCPY_16BIT, cycles = stop - start mod 2^48 (as benchmarks/run_fft.py)",
+  "error": "max |device - np.fft(float64 of the exact device inputs)|; max_rel_err divides by max |reference|",
+  "configs": {
+    "1d-4-f16": {
+      "DIM": 1,
+      "Nz": 4,
+      "FP": 1,
+      "precision": "float16",
+      "grid": [
+        1,
+        1
+      ],
+      "pes": 1,
+      "min_pe_cycles": 413,
+      "max_pe_cycles": 413,
+      "mean_pe_cycles": 413.0,
+      "pe_cycles": [
+        [
+          413
+        ]
+      ],
+      "max_abs_err": 0.0013427734375,
+      "max_rel_err": 0.0006653359946773121,
+      "max_abs_ref": 2.0181884765625,
+      "correct": true,
+      "rel_tol": 0.01,
+      "sdk_check": "np.testing.assert_allclose(result, np.fft reference, rtol=0.25, atol=0)",
+      "sdk_check_passed": true,
+      "sdk_error": null,
+      "vendor_run_py": {
+        "passed": true,
+        "error": null
+      },
+      "commands": [
+        "cslc --arch=wse3 ./layout.csl --fabric-dims=8,3 --fabric-offsets=4,1 --params=DIM:1,Nz:4,FP:1 --memcpy --channels=1 -o out",
+        "cs_python run_timed.py --name out --result result.json",
+        "cs_python run.py --name out"
+      ],
+      "seconds": {
+        "compile_seconds": 3,
+        "timed_run_seconds": 1,
+        "vendor_run_seconds": 1
+      },
+      "work_dir": "generated-spada/sdk-reference/1d-4-f16",
+      "comparison_note": "precision context: the 1d-4-f32 kernel at f16, to size the f16-vs-f32 effect behind the 2d-4-f16 caveat"
+    },
+    "1d-4-f32": {
+      "DIM": 1,
+      "Nz": 4,
+      "FP": 2,
+      "precision": "float32",
+      "grid": [
+        1,
+        1
+      ],
+      "pes": 1,
+      "min_pe_cycles": 471,
+      "max_pe_cycles": 471,
+      "mean_pe_cycles": 471.0,
+      "pe_cycles": [
+        [
+          471
+        ]
+      ],
+      "max_abs_err": 6.705522537231445e-08,
+      "max_rel_err": 3.322688411855764e-08,
+      "max_abs_ref": 2.0181015208363533,
+      "correct": true,
+      "rel_tol": 1e-06,
+      "sdk_check": "np.testing.assert_allclose(result, np.fft reference, rtol=0.25, atol=0)",
+      "sdk_check_passed": true,
+      "sdk_error": null,
+      "vendor_run_py": {
+        "passed": true,
+        "error": null
+      },
+      "commands": [
+        "cslc --arch=wse3 ./layout.csl --fabric-dims=8,3 --fabric-offsets=4,1 --params=DIM:1,Nz:4,FP:2 --memcpy --channels=1 -o out",
+        "cs_python run_timed.py --name out --result result.json",
+        "cs_python run.py --name out"
+      ],
+      "seconds": {
+        "compile_seconds": 3,
+        "timed_run_seconds": 1,
+        "vendor_run_seconds": 1
+      },
+      "work_dir": "generated-spada/sdk-reference/1d-4-f32",
+      "ours": {
+        "family": "fft1d-4",
+        "baseline_max_cycles": 123,
+        "fused_max_cycles": 123,
+        "baseline_mean_cycles": 123.0,
+        "fused_mean_cycles": 123.0,
+        "baseline_max_abs_err": 1.228781230931777e-07,
+        "fused_max_abs_err": 1.228781230931777e-07,
+        "sdk_over_baseline": 3.829,
+        "sdk_over_fused": 3.829
+      },
+      "comparison_note": "same problem and precision (N=4 complex f32, 1 PE); inputs differ (SDK: real uniform[0,1); ours: complex uniform[-1,1))",
+      "profile": {
+        "pe": {
+          "px": 0,
+          "py": 0
+        },
+        "profiled_max_cycles": 947,
+        "marks": 11,
+        "mark_cost_cycles": 39,
+        "corrected_total_cycles": 518,
+        "clean_max_cycles": 471,
+        "fft_calls_per_pe": 1,
+        "dsd_ops_per_pe": 18,
+        "dsd_elements_per_pe": 44,
+        "categories": {
+          "twiddle_loop": {
+            "cycles": 273,
+            "share": 0.527,
+            "dsd_ops": 9,
+            "elements": 16,
+            "cycles_per_dsd_op": 30.3,
+            "ops": "per butterfly group: @fmul + 2x @fmac on stride/subproblem-long DSDs"
+          },
+          "reshape": {
+            "cycles": 115,
+            "share": 0.222,
+            "dsd_ops": 4,
+            "elements": 8,
+            "cycles_per_dsd_op": 28.8,
+            "ops": "4 reshape() calls per stage, one @fmov of `subproblems` values per group"
+          },
+          "fft_call_and_stage_setup": {
+            "cycles": 40,
+            "share": 0.0772
+          },
+          "even_odd_addsub": {
+            "cycles": 36,
+            "share": 0.0695,
+            "dsd_ops": 4,
+            "elements": 16,
+            "cycles_per_dsd_op": 9.0,
+            "ops": "@fsub + @fadd over the N-long halves"
+          },
+          "timestamp_entry_and_stop": {
+            "cycles": 18,
+            "share": 0.0347
+          },
+          "xaux_copy": {
+            "cycles": 13,
+            "share": 0.0251,
+            "dsd_ops": 1,
+            "elements": 4,
+            "cycles_per_dsd_op": 13.0,
+            "ops": "@fmov Xaux <- X_odd (every stage but the last)"
+          },
+          "fft_return_and_exit": {
+            "cycles": 13,
+            "share": 0.0251
+          },
+          "stage_loop_exit": {
+            "cycles": 10,
+            "share": 0.0193
+          }
+        },
+        "method": "tagged TSC marks in a separate --profile build; each interval minus one calibrated mark cost (back-to-back marks); worst-cycle PE shown",
+        "commands": [
+          "cslc --arch=wse3 ./layout.csl --fabric-dims=8,3 --fabric-offsets=4,1 --params=DIM:1,Nz:4,FP:2 --memcpy --channels=1 -o out",
+          "cs_python run_timed.py --name out --result result.json --profile"
+        ]
+      }
+    },
+    "1d-8-f16": {
+      "DIM": 1,
+      "Nz": 8,
+      "FP": 1,
+      "precision": "float16",
+      "grid": [
+        1,
+        1
+      ],
+      "pes": 1,
+      "min_pe_cycles": 989,
+      "max_pe_cycles": 989,
+      "mean_pe_cycles": 989.0,
+      "pe_cycles": [
+        [
+          989
+        ]
+      ],
+      "max_abs_err": 0.0015869140625,
+      "max_rel_err": 0.0003863183857834834,
+      "max_abs_ref": 4.1077880859375,
+      "correct": true,
+      "rel_tol": 0.01,
+      "sdk_check": "np.testing.assert_allclose(result, np.fft reference, rtol=0.25, atol=0)",
+      "sdk_check_passed": true,
+      "sdk_error": null,
+      "vendor_run_py": {
+        "passed": true,
+        "error": null
+      },
+      "commands": [
+        "cslc --arch=wse3 ./layout.csl --fabric-dims=8,3 --fabric-offsets=4,1 --params=DIM:1,Nz:8,FP:1 --memcpy --channels=1 -o out",
+        "cs_python run_timed.py --name out --result result.json",
+        "cs_python run.py --name out"
+      ],
+      "seconds": {
+        "compile_seconds": 3,
+        "timed_run_seconds": 1,
+        "vendor_run_seconds": 1
+      },
+      "work_dir": "generated-spada/sdk-reference/1d-8-f16",
+      "comparison_note": "precision context: the 1d-8-f32 kernel at f16, to size the f16-vs-f32 effect behind the 2d-4-f16 caveat"
+    },
+    "1d-8-f32": {
+      "DIM": 1,
+      "Nz": 8,
+      "FP": 2,
+      "precision": "float32",
+      "grid": [
+        1,
+        1
+      ],
+      "pes": 1,
+      "min_pe_cycles": 1118,
+      "max_pe_cycles": 1118,
+      "mean_pe_cycles": 1118.0,
+      "pe_cycles": [
+        [
+          1118
+        ]
+      ],
+      "max_abs_err": 7.450580596923828e-08,
+      "max_rel_err": 1.813782531522833e-08,
+      "max_abs_ref": 4.107758492231369,
+      "correct": true,
+      "rel_tol": 1e-06,
+      "sdk_check": "np.testing.assert_allclose(result, np.fft reference, rtol=0.25, atol=0)",
+      "sdk_check_passed": true,
+      "sdk_error": null,
+      "vendor_run_py": {
+        "passed": true,
+        "error": null
+      },
+      "commands": [
+        "cslc --arch=wse3 ./layout.csl --fabric-dims=8,3 --fabric-offsets=4,1 --params=DIM:1,Nz:8,FP:2 --memcpy --channels=1 -o out",
+        "cs_python run_timed.py --name out --result result.json",
+        "cs_python run.py --name out"
+      ],
+      "seconds": {
+        "compile_seconds": 2,
+        "timed_run_seconds": 1,
+        "vendor_run_seconds": 1
+      },
+      "work_dir": "generated-spada/sdk-reference/1d-8-f32",
+      "ours": {
+        "family": "fft1d-8",
+        "baseline_max_cycles": 398,
+        "fused_max_cycles": 398,
+        "baseline_mean_cycles": 398.0,
+        "fused_mean_cycles": 398.0,
+        "baseline_max_abs_err": 1.924579555752893e-07,
+        "fused_max_abs_err": 1.924579555752893e-07,
+        "sdk_over_baseline": 2.809,
+        "sdk_over_fused": 2.809
+      },
+      "comparison_note": "same problem and precision (N=8 complex f32, 1 PE); inputs differ (SDK: real uniform[0,1); ours: complex uniform[-1,1))",
+      "profile": {
+        "pe": {
+          "px": 0,
+          "py": 0
+        },
+        "profiled_max_cycles": 1725,
+        "marks": 15,
+        "mark_cost_cycles": 39,
+        "corrected_total_cycles": 1140,
+        "clean_max_cycles": 1118,
+        "fft_calls_per_pe": 1,
+        "dsd_ops_per_pe": 41,
+        "dsd_elements_per_pe": 144,
+        "categories": {
+          "twiddle_loop": {
+            "cycles": 637,
+            "share": 0.5588,
+            "dsd_ops": 21,
+            "elements": 48,
+            "cycles_per_dsd_op": 30.3,
+            "ops": "per butterfly group: @fmul + 2x @fmac on stride/subproblem-long DSDs"
+          },
+          "reshape": {
+            "cycles": 319,
+            "share": 0.2798,
+            "dsd_ops": 12,
+            "elements": 32,
+            "cycles_per_dsd_op": 26.6,
+            "ops": "4 reshape() calls per stage, one @fmov of `subproblems` values per group"
+          },
+          "even_odd_addsub": {
+            "cycles": 69,
+            "share": 0.0605,
+            "dsd_ops": 6,
+            "elements": 48,
+            "cycles_per_dsd_op": 11.5,
+            "ops": "@fsub + @fadd over the N-long halves"
+          },
+          "fft_call_and_stage_setup": {
+            "cycles": 39,
+            "share": 0.0342
+          },
+          "xaux_copy": {
+            "cycles": 32,
+            "share": 0.0281,
+            "dsd_ops": 2,
+            "elements": 16,
+            "cycles_per_dsd_op": 16.0,
+            "ops": "@fmov Xaux <- X_odd (every stage but the last)"
+          },
+          "timestamp_entry_and_stop": {
+            "cycles": 18,
+            "share": 0.0158
+          },
+          "fft_return_and_exit": {
+            "cycles": 14,
+            "share": 0.0123
+          },
+          "stage_loop_exit": {
+            "cycles": 12,
+            "share": 0.0105
+          }
+        },
+        "method": "tagged TSC marks in a separate --profile build; each interval minus one calibrated mark cost (back-to-back marks); worst-cycle PE shown",
+        "commands": [
+          "cslc --arch=wse3 ./layout.csl --fabric-dims=8,3 --fabric-offsets=4,1 --params=DIM:1,Nz:8,FP:2 --memcpy --channels=1 -o out",
+          "cs_python run_timed.py --name out --result result.json --profile"
+        ]
+      }
+    },
+    "2d-128-f16": {
+      "DIM": 2,
+      "Nz": 128,
+      "FP": 1,
+      "precision": "float16",
+      "grid": [
+        128,
+        1
+      ],
+      "pes": 128,
+      "min_pe_cycles": 42621,
+      "max_pe_cycles": 51693,
+      "mean_pe_cycles": 47096.2890625,
+      "pe_cycles": [
+        [
+          51560,
+          51693,
+          51549,
+          51405,
+          51261,
+          51118,
+          50974,
+          50828,
+          50685,
+          50542,
+          50398,
+          50253,
+          50109,
+          49966,
+          49822,
+          49677,
+          49532,
+          49390,
+          49246,
+          49101,
+          48957,
+          48814,
+          48670,
+          48525,
+          48381,
+          48238,
+          48094,
+          47949,
+          47805,
+          47662,
+          47518,
+          47373,
+          47229,
+          47086,
+          46942,
+          46797,
+          46653,
+          46510,
+          46366,
+          46221,
+          46077,
+          45934,
+          45790,
+          45645,
+          45501,
+          45358,
+          45214,
+          45069,
+          44925,
+          44782,
+          44638,
+          44493,
+          44349,
+          44206,
+          44062,
+          43917,
+          43773,
+          43630,
+          43486,
+          43341,
+          43197,
+          43054,
+          42910,
+          42765,
+          42621,
+          42626,
+          42766,
+          42905,
+          43045,
+          43186,
+          43326,
+          43465,
+          43605,
+          43746,
+          43886,
+          44025,
+          44165,
+          44306,
+          44446,
+          44585,
+          44725,
+          44866,
+          45006,
+          45145,
+          45285,
+          45426,
+          45566,
+          45705,
+          45845,
+          45986,
+          46126,
+          46265,
+          46405,
+          46546,
+          46686,
+          46825,
+          46965,
+          47106,
+          47246,
+          47385,
+          47525,
+          47666,
+          47806,
+          47945,
+          48085,
+          48226,
+          48366,
+          48505,
+          48645,
+          48786,
+          48926,
+          49064,
+          49205,
+          49346,
+          49486,
+          49625,
+          49765,
+          49906,
+          50046,
+          50185,
+          50325,
+          50466,
+          50606,
+          50745,
+          50886,
+          51029,
+          51172,
+          51158
+        ]
+      ],
+      "max_abs_err": 3.50839364528656,
+      "max_rel_err": 0.0004299207671377357,
+      "max_abs_ref": 8160.558673739433,
+      "correct": false,
+      "rel_tol": 0.01,
+      "sdk_check": "np.testing.assert_allclose(result, np.fft reference, rtol=0.25, atol=0)",
+      "sdk_check_passed": false,
+      "sdk_error": "AssertionError: \nNot equal to tolerance rtol=0.25, atol=0\n\nMismatched elements: 1 / 16384 (0.0061%)\nMax absolute difference: 3.50839365\nMax relative difference: 0.3048552\n x: array([[[ 8.160000e+03 +0.j      , -3.325000e+01 +2.890625j,\n         -2.984375e+01 -1.734375j, ...,  2.050000e+01-15.234375j,\n         -2.984375e+01 +1.734375j, -3.325000e+01 -2.890625j],...\n y: array([[[ 8.160559e+03 +0.j      , -3.323558e+01 +2.916491j,\n         -2.981900e+01 -1.704981j, ...,  2.052777e+01-15.279364j,\n         -2.981900e+01 +1.704981j, -3.323558e+01 -2.916491j],...",
+      "vendor_run_py": {
+        "passed": false,
+        "error": "AssertionError: \nNot equal to tolerance rtol=0.25, atol=0\n\nMismatched elements: 1 / 16384 (0.0061%)\nMax absolute difference: 3.50839365\nMax relative difference: 0.3048552\n x: array([[[ 8.160000e+03 +0.j      , -3.325000e+01 +2.890625j,\n         -2.984375e+01 -1.734375j, ...,  2.050000e+01-15.234375j,\n         -2.984375e+01 +1.734375j, -3.325000e+01 -2.890625j],...\n y: array([[[ 8.160559e+03 +0.j      , -3.323558e+01 +2.916491j,\n         -2.981900e+01 -1.704981j, ...,  2.052777e+01-15.279364j,\n         -2.981900e+01 +1.704981j, -3.323558e+01 -2.916491j],..."
+      },
+      "commands": [
+        "cslc --arch=wse3 ./layout.csl --fabric-dims=135,3 --fabric-offsets=4,1 --params=DIM:2,Nz:128,FP:1 --memcpy --channels=1 -o out",
+        "cs_python run_timed.py --name out --result result.json",
+        "cs_python run.py --name out"
+      ],
+      "seconds": {
+        "compile_seconds": 13,
+        "timed_run_seconds": 36,
+        "vendor_run_seconds": 35
+      },
+      "work_dir": "generated-spada/sdk-reference/2d-128-f16",
+      "comparison_note": "scale context only: one 128x128 f16 2D FFT on a 128x1 row. Our 128-PE runs solve different problems (fft1d-8-batch: 128 independent N=8 f32 FFTs; fft2d-batch: 32 independent 4x4 f32 2D FFTs), so cycles are not comparable one-to-one",
+      "pristine_vendor_run_py": {
+        "passed": false,
+        "error": "AssertionError: \nNot equal to tolerance rtol=0.25, atol=0\n\nMismatched elements: 1 / 16384 (0.0061%)\nMax absolute difference: 3.50839365\nMax relative difference: 0.3048552\n x: array([[[ 8.160000e+03 +0.j      , -3.325000e+01 +2.890625j,\n         -2.984375e+01 -1.734375j, ...,  2.050000e+01-15.234375j,\n         -2.984375e+01 +1.734375j, -3.325000e+01 -2.890625j],...\n y: array([[[ 8.160559e+03 +0.j      , -3.323558e+01 +2.916491j,\n         -2.981900e+01 -1.704981j, ...,  2.052777e+01-15.279364j,\n         -2.981900e+01 +1.704981j, -3.323558e+01 -2.916491j],...",
+        "commands": [
+          "cslc --arch=wse3 ./layout.csl --fabric-dims=135,3 --fabric-offsets=4,1 --params=DIM:2,Nz:128,FP:1 --memcpy --channels=1 -o out",
+          "cs_python run.py --name out"
+        ],
+        "note": "uninstrumented copy of the SDK example, vendor run.py unchanged"
+      }
+    },
+    "2d-16-f16": {
+      "DIM": 2,
+      "Nz": 16,
+      "FP": 1,
+      "precision": "float16",
+      "grid": [
+        16,
+        1
+      ],
+      "pes": 16,
+      "min_pe_cycles": 4436,
+      "max_pe_cycles": 4660,
+      "mean_pe_cycles": 4542.8125,
+      "pe_cycles": [
+        [
+          4639,
+          4660,
+          4628,
+          4596,
+          4564,
+          4533,
+          4501,
+          4467,
+          4436,
+          4443,
+          4471,
+          4498,
+          4527,
+          4558,
+          4589,
+          4575
+        ]
+      ],
+      "max_abs_err": 0.020283216283212405,
+      "max_rel_err": 0.00015867713698617406,
+      "max_abs_ref": 127.82696151733398,
+      "correct": true,
+      "rel_tol": 0.01,
+      "sdk_check": "np.testing.assert_allclose(result, np.fft reference, rtol=0.25, atol=0)",
+      "sdk_check_passed": true,
+      "sdk_error": null,
+      "vendor_run_py": {
+        "passed": true,
+        "error": null
+      },
+      "commands": [
+        "cslc --arch=wse3 ./layout.csl --fabric-dims=23,3 --fabric-offsets=4,1 --params=DIM:2,Nz:16,FP:1 --memcpy --channels=1 -o out",
+        "cs_python run_timed.py --name out --result result.json",
+        "cs_python run.py --name out"
+      ],
+      "seconds": {
+        "compile_seconds": 4,
+        "timed_run_seconds": 2,
+        "vendor_run_seconds": 2
+      },
+      "work_dir": "generated-spada/sdk-reference/2d-16-f16",
+      "comparison_note": "scale context only: one 16x16 f16 2D FFT on a 16x1 PE row; no counterpart of ours",
+      "profile": {
+        "pe": {
+          "px": 1,
+          "py": 0
+        },
+        "profiled_max_cycles": 6308,
+        "marks": 37,
+        "mark_cost_cycles": 43,
+        "corrected_total_cycles": 4717,
+        "clean_max_cycles": 4660,
+        "fft_calls_per_pe": 2,
+        "dsd_ops_per_pe": 168,
+        "dsd_elements_per_pe": 800,
+        "categories": {
+          "twiddle_loop": {
+            "cycles": 2500,
+            "share": 0.53,
+            "dsd_ops": 90,
+            "elements": 256,
+            "cycles_per_dsd_op": 27.8,
+            "ops": "per butterfly group: @fmul + 2x @fmac on stride/subproblem-long DSDs"
+          },
+          "reshape": {
+            "cycles": 1332,
+            "share": 0.2824,
+            "dsd_ops": 56,
+            "elements": 192,
+            "cycles_per_dsd_op": 23.8,
+            "ops": "4 reshape() calls per stage, one @fmov of `subproblems` values per group"
+          },
+          "transpose_fabric": {
+            "cycles": 525,
+            "share": 0.1113
+          },
+          "even_odd_addsub": {
+            "cycles": 136,
+            "share": 0.0288,
+            "dsd_ops": 16,
+            "elements": 256,
+            "cycles_per_dsd_op": 8.5,
+            "ops": "@fsub + @fadd over the N-long halves"
+          },
+          "transpose_local_copy_and_fft_call": {
+            "cycles": 105,
+            "share": 0.0223
+          },
+          "xaux_copy": {
+            "cycles": 54,
+            "share": 0.0114,
+            "dsd_ops": 6,
+            "elements": 96,
+            "cycles_per_dsd_op": 9.0,
+            "ops": "@fmov Xaux <- X_odd (every stage but the last)"
+          },
+          "fft_call_and_stage_setup": {
+            "cycles": 32,
+            "share": 0.0068
+          },
+          "fft_return_and_exit": {
+            "cycles": 12,
+            "share": 0.0025
+          },
+          "timestamp_entry_and_stop": {
+            "cycles": 11,
+            "share": 0.0023
+          },
+          "stage_loop_exit": {
+            "cycles": 10,
+            "share": 0.0021
+          }
+        },
+        "method": "tagged TSC marks in a separate --profile build; each interval minus one calibrated mark cost (back-to-back marks); worst-cycle PE shown",
+        "commands": [
+          "cslc --arch=wse3 ./layout.csl --fabric-dims=23,3 --fabric-offsets=4,1 --params=DIM:2,Nz:16,FP:1 --memcpy --channels=1 -o out",
+          "cs_python run_timed.py --name out --result result.json --profile"
+        ]
+      }
+    },
+    "2d-4-f16": {
+      "DIM": 2,
+      "Nz": 4,
+      "FP": 1,
+      "precision": "float16",
+      "grid": [
+        4,
+        1
+      ],
+      "pes": 4,
+      "min_pe_cycles": 941,
+      "max_pe_cycles": 968,
+      "mean_pe_cycles": 959.5,
+      "pe_cycles": [
+        [
+          961,
+          968,
+          968,
+          941
+        ]
+      ],
+      "max_abs_err": 0.0040283203125,
+      "max_rel_err": 0.0005033019659279821,
+      "max_abs_ref": 8.0037841796875,
+      "correct": true,
+      "rel_tol": 0.01,
+      "sdk_check": "np.testing.assert_allclose(result, np.fft reference, rtol=0.25, atol=0)",
+      "sdk_check_passed": true,
+      "sdk_error": null,
+      "vendor_run_py": {
+        "passed": true,
+        "error": null
+      },
+      "commands": [
+        "cslc --arch=wse3 ./layout.csl --fabric-dims=11,3 --fabric-offsets=4,1 --params=DIM:2,Nz:4,FP:1 --memcpy --channels=1 -o out",
+        "cs_python run_timed.py --name out --result result.json",
+        "cs_python run.py --name out"
+      ],
+      "seconds": {
+        "compile_seconds": 3,
+        "timed_run_seconds": 1,
+        "vendor_run_seconds": 1
+      },
+      "work_dir": "generated-spada/sdk-reference/2d-4-f16",
+      "ours": {
+        "family": "fft2d",
+        "baseline_max_cycles": 384,
+        "fused_max_cycles": 384,
+        "baseline_mean_cycles": 374.5,
+        "fused_mean_cycles": 374.5,
+        "baseline_max_abs_err": 5.26898370170957e-07,
+        "fused_max_abs_err": 5.26898370170957e-07,
+        "sdk_over_baseline": 2.521,
+        "sdk_over_fused": 2.521
+      },
+      "comparison_note": "SDK 2D supports only f16 (layout.csl asserts FP == 1 for DIM == 2); ours is f32. Same 4x4 problem on a 4x1 PE row with a fabric transpose",
+      "profile": {
+        "pe": {
+          "px": 2,
+          "py": 0
+        },
+        "profiled_max_cycles": 1955,
+        "marks": 21,
+        "mark_cost_cycles": 43,
+        "corrected_total_cycles": 1052,
+        "clean_max_cycles": 968,
+        "fft_calls_per_pe": 2,
+        "dsd_ops_per_pe": 36,
+        "dsd_elements_per_pe": 88,
+        "categories": {
+          "twiddle_loop": {
+            "cycles": 504,
+            "share": 0.4791,
+            "dsd_ops": 18,
+            "elements": 32,
+            "cycles_per_dsd_op": 28.0,
+            "ops": "per butterfly group: @fmul + 2x @fmac on stride/subproblem-long DSDs"
+          },
+          "reshape": {
+            "cycles": 210,
+            "share": 0.1996,
+            "dsd_ops": 8,
+            "elements": 16,
+            "cycles_per_dsd_op": 26.2,
+            "ops": "4 reshape() calls per stage, one @fmov of `subproblems` values per group"
+          },
+          "transpose_fabric": {
+            "cycles": 104,
+            "share": 0.0989
+          },
+          "transpose_local_copy_and_fft_call": {
+            "cycles": 100,
+            "share": 0.0951
+          },
+          "even_odd_addsub": {
+            "cycles": 52,
+            "share": 0.0494,
+            "dsd_ops": 8,
+            "elements": 32,
+            "cycles_per_dsd_op": 6.5,
+            "ops": "@fsub + @fadd over the N-long halves"
+          },
+          "fft_call_and_stage_setup": {
+            "cycles": 30,
+            "share": 0.0285
+          },
+          "xaux_copy": {
+            "cycles": 16,
+            "share": 0.0152,
+            "dsd_ops": 2,
+            "elements": 8,
+            "cycles_per_dsd_op": 8.0,
+            "ops": "@fmov Xaux <- X_odd (every stage but the last)"
+          },
+          "fft_return_and_exit": {
+            "cycles": 15,
+            "share": 0.0143
+          },
+          "timestamp_entry_and_stop": {
+            "cycles": 11,
+            "share": 0.0105
+          },
+          "stage_loop_exit": {
+            "cycles": 10,
+            "share": 0.0095
+          }
+        },
+        "method": "tagged TSC marks in a separate --profile build; each interval minus one calibrated mark cost (back-to-back marks); worst-cycle PE shown",
+        "commands": [
+          "cslc --arch=wse3 ./layout.csl --fabric-dims=11,3 --fabric-offsets=4,1 --params=DIM:2,Nz:4,FP:1 --memcpy --channels=1 -o out",
+          "cs_python run_timed.py --name out --result result.json --profile"
+        ]
+      }
+    }
+  }
+}

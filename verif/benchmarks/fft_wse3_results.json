@@ -1,0 +1,1207 @@
+{
+  "families": {
+    "fft1d-4": {
+      "pes": 1,
+      "grid": [
+        1,
+        1
+      ],
+      "baseline_max_cycles": 123,
+      "fused_max_cycles": 123,
+      "baseline_min_cycles": 123,
+      "fused_min_cycles": 123,
+      "baseline_mean_cycles": 123.0,
+      "fused_mean_cycles": 123.0,
+      "ratio_baseline_over_fused": 1.0,
+      "cycle_delta": 0,
+      "removed_x_xaux_stores_per_pe": 12,
+      "cycles_per_removed_store": 0.0,
+      "baseline_max_abs_err": 1.228781230931777e-07,
+      "fused_max_abs_err": 1.228781230931777e-07,
+      "twiddles_preserved": true,
+      "output_bits_identical": true,
+      "sim_wall_seconds": {
+        "baseline": 0.24100717999681365,
+        "fused": 0.29201358900172636
+      },
+      "baseline_pe_cycles": [
+        [
+          123
+        ]
+      ],
+      "fused_pe_cycles": [
+        [
+          123
+        ]
+      ],
+      "csl_counts": {
+        "baseline": {
+          "code_0_0.csl": {
+            "statements": 44,
+            "stores": {
+              "xaux": 20,
+              "x": 24
+            },
+            "copies": 12,
+            "arithmetic": 32
+          }
+        },
+        "fused": {
+          "code_0_0.csl": {
+            "statements": 32,
+            "stores": {
+              "xaux": 16,
+              "x": 16
+            },
+            "copies": 0,
+            "arithmetic": 32
+          }
+        }
+      },
+      "provenance": {
+        "baseline": {
+          "ast_sha256": "45a824a5f583689779d9018658ffa18d256c7106939bac9271e13331b2eec3f1",
+          "csl_sha256": {
+            "code_0_0.csl": "b3541c164b168b488f100b5c9a24613260dd8be3f235ff13b1dcfa8d6f68a7c6",
+            "layout.csl": "0f83333106618554976036d9f30e82aef3ee8780168e9dc59b90cd4a96d2dcca"
+          }
+        },
+        "fused": {
+          "ast_sha256": "ee8788e5b6b1a9685130126bf8f5a49913c7a33275d6d7b534f5402ed478aa8a",
+          "csl_sha256": {
+            "code_0_0.csl": "40a6c38ca1379cd5bcfaf7840ecd26026875787b7113b1bd17b57109ca68cb42",
+            "layout.csl": "dcfb101329a152900faa9c3422d58b58eb89eadc98bbe1c3761afef877ed52fb"
+          }
+        }
+      }
+    },
+    "fft1d-8": {
+      "pes": 1,
+      "grid": [
+        1,
+        1
+      ],
+      "baseline_max_cycles": 398,
+      "fused_max_cycles": 398,
+      "baseline_min_cycles": 398,
+      "fused_min_cycles": 398,
+      "baseline_mean_cycles": 398.0,
+      "fused_mean_cycles": 398.0,
+      "ratio_baseline_over_fused": 1.0,
+      "cycle_delta": 0,
+      "removed_x_xaux_stores_per_pe": 48,
+      "cycles_per_removed_store": 0.0,
+      "baseline_max_abs_err": 1.924579555752893e-07,
+      "fused_max_abs_err": 1.924579555752893e-07,
+      "twiddles_preserved": true,
+      "output_bits_identical": true,
+      "sim_wall_seconds": {
+        "baseline": 0.32628364300035173,
+        "fused": 0.34011350099899573
+      },
+      "baseline_pe_cycles": [
+        [
+          398
+        ]
+      ],
+      "fused_pe_cycles": [
+        [
+          398
+        ]
+      ],
+      "csl_counts": {
+        "baseline": {
+          "code_0_0.csl": {
+            "statements": 144,
+            "stores": {
+              "xaux": 64,
+              "x": 80
+            },
+            "copies": 48,
+            "arithmetic": 96
+          }
+        },
+        "fused": {
+          "code_0_0.csl": {
+            "statements": 96,
+            "stores": {
+              "xaux": 48,
+              "x": 48
+            },
+            "copies": 0,
+            "arithmetic": 96
+          }
+        }
+      },
+      "provenance": {
+        "baseline": {
+          "ast_sha256": "08ed861ce1ecc109e922ce35113d8c5a22c72dd67008b9eb3160136b962673f8",
+          "csl_sha256": {
+            "code_0_0.csl": "3138c0dfad39cab2e35584b3c9ea54443c1f2ef1a51fc56b19a0fb4e0c9044a9",
+            "layout.csl": "474843e6582b1fbd448d2a7ca8b8b5222c06aa2dcca53a769ad925e06cbcf144"
+          }
+        },
+        "fused": {
+          "ast_sha256": "3c1e67bb103bf1908617b504c0313f08a7b13a86dfd22e972058608f29900a51",
+          "csl_sha256": {
+            "code_0_0.csl": "d116c6d8e90f982cafc4d361deb4f50fc44599f99014dc595326c299e6c88c47",
+            "layout.csl": "23495f764fc80e87fa5c0df9bf8040505ea1b0a1af613016b17e30a900b43e98"
+          }
+        }
+      }
+    },
+    "fft2d": {
+      "pes": 4,
+      "grid": [
+        4,
+        1
+      ],
+      "baseline_max_cycles": 384,
+      "fused_max_cycles": 384,
+      "baseline_min_cycles": 361,
+      "fused_min_cycles": 361,
+      "baseline_mean_cycles": 374.5,
+      "fused_mean_cycles": 374.5,
+      "ratio_baseline_over_fused": 1.0,
+      "cycle_delta": 0,
+      "removed_x_xaux_stores_per_pe": 24,
+      "cycles_per_removed_store": 0.0,
+      "baseline_max_abs_err": 5.26898370170957e-07,
+      "fused_max_abs_err": 5.26898370170957e-07,
+      "twiddles_preserved": true,
+      "output_bits_identical": true,
+      "sim_wall_seconds": {
+        "baseline": 0.4291704059978656,
+        "fused": 0.5075574030015559
+      },
+      "baseline_pe_cycles": [
+        [
+          381,
+          384,
+          372,
+          361
+        ]
+      ],
+      "fused_pe_cycles": [
+        [
+          381,
+          384,
+          372,
+          361
+        ]
+      ],
+      "csl_counts": {
+        "baseline": {
+          "code_0_0.csl": {
+            "statements": 100,
+            "stores": {
+              "xaux": 40,
+              "x": 54,
+              "tx": 6
+            },
+            "copies": 36,
+            "arithmetic": 64
+          },
+          "code_1_0.csl": {
+            "statements": 100,
+            "stores": {
+              "xaux": 40,
+              "x": 54,
+              "tx": 6
+            },
+            "copies": 36,
+            "arithmetic": 64
+          },
+          "code_2_0.csl": {
+            "statements": 100,
+            "stores": {
+              "xaux": 40,
+              "x": 54,
+              "tx": 6
+            },
+            "copies": 36,
+            "arithmetic": 64
+          },
+          "code_3_0.csl": {
+            "statements": 100,
+            "stores": {
+              "xaux": 40,
+              "x": 54,
+              "tx": 6
+            },
+            "copies": 36,
+            "arithmetic": 64
+          }
+        },
+        "fused": {
+          "code_0_0.csl": {
+            "statements": 76,
+            "stores": {
+              "xaux": 32,
+              "x": 38,
+              "tx": 6
+            },
+            "copies": 12,
+            "arithmetic": 64
+          },
+          "code_1_0.csl": {
+            "statements": 76,
+            "stores": {
+              "xaux": 32,
+              "x": 38,
+              "tx": 6
+            },
+            "copies": 12,
+            "arithmetic": 64
+          },
+          "code_2_0.csl": {
+            "statements": 76,
+            "stores": {
+              "xaux": 32,
+              "x": 38,
+              "tx": 6
+            },
+            "copies": 12,
+            "arithmetic": 64
+          },
+          "code_3_0.csl": {
+            "statements": 76,
+            "stores": {
+              "xaux": 32,
+              "x": 38,
+              "tx": 6
+            },
+            "copies": 12,
+            "arithmetic": 64
+          }
+        }
+      },
+      "provenance": {
+        "baseline": {
+          "ast_sha256": "c02a62d5288412ed4d20af56a50fd79be8a32a77bb9dc3c0ff6689954de7ec05",
+          "csl_sha256": {
+            "code_0_0.csl": "59e4f83b8d14b8842ee44e824769752d87cb5cbe2305f8b2fece8c04c79325a4",
+            "code_1_0.csl": "84ca51e64c49d24755dcdbb92708a87945de3f13e854a4d491e6a212dbb21e6a",
+            "code_2_0.csl": "ea80e1f058fee880f5956bc7a3ddf09d520f871d21d12cfffd9258eeaf7ddd55",
+            "code_3_0.csl": "9b0732239c30e2ab4ce526540dcd7c279594f2ab73b1b9cf4abd0ffedb4d9ec4",
+            "layout.csl": "6b4831e609cc48c9fe72833e90f12e35cd18a03a740d829415ddcb5cace50b79"
+          }
+        },
+        "fused": {
+          "ast_sha256": "f9a4d62526d6ba6e8658611ef1394dc733c5e688fe288a34bef4e84ebeaf2ce7",
+          "csl_sha256": {
+            "code_0_0.csl": "34d4d398b7660c2dd4dca8d48a55ebeb4ab6697df0ea9723e21f542ec18b5f11",
+            "code_1_0.csl": "8d291baa1253a49669a4b1e1a876cc1ee8a93bbb99404dc74ed96e55115d842e",
+            "code_2_0.csl": "18b0e6b8072a1dad183c47ea00b3b6d3a9a29a9036eba948afe2636303d82d84",
+            "code_3_0.csl": "e4b3c9201f7bebf93faee3ee2a5cedabd58509160471360e3588b09c5b5be78d",
+            "layout.csl": "3087d6c952e9cac06ff27a7541a1ea51e039f849f6c3f82f61d68c1e352f826c"
+          }
+        }
+      }
+    },
+    "fft1d-8-batch": {
+      "pes": 128,
+      "grid": [
+        16,
+        8
+      ],
+      "baseline_max_cycles": 398,
+      "fused_max_cycles": 398,
+      "baseline_min_cycles": 398,
+      "fused_min_cycles": 398,
+      "baseline_mean_cycles": 398.0,
+      "fused_mean_cycles": 398.0,
+      "ratio_baseline_over_fused": 1.0,
+      "cycle_delta": 0,
+      "removed_x_xaux_stores_per_pe": 48,
+      "cycles_per_removed_store": 0.0,
+      "baseline_max_abs_err": 5.222137690905892e-07,
+      "fused_max_abs_err": 5.222137690905892e-07,
+      "twiddles_preserved": true,
+      "output_bits_identical": true,
+      "sim_wall_seconds": {
+        "baseline": 4.535840491000272,
+        "fused": 4.034776073000103
+      },
+      "baseline_pe_cycles": [
+        [
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398
+        ],
+        [
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398
+        ],
+        [
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398
+        ],
+        [
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398
+        ],
+        [
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398
+        ],
+        [
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398
+        ],
+        [
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398
+        ],
+        [
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398
+        ]
+      ],
+      "fused_pe_cycles": [
+        [
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398
+        ],
+        [
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398
+        ],
+        [
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398
+        ],
+        [
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398
+        ],
+        [
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398
+        ],
+        [
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398
+        ],
+        [
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398
+        ],
+        [
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398,
+          398
+        ]
+      ],
+      "csl_counts": {
+        "baseline": {
+          "code_0_0.csl": {
+            "statements": 144,
+            "stores": {
+              "xaux": 64,
+              "x": 80
+            },
+            "copies": 48,
+            "arithmetic": 96
+          }
+        },
+        "fused": {
+          "code_0_0.csl": {
+            "statements": 96,
+            "stores": {
+              "xaux": 48,
+              "x": 48
+            },
+            "copies": 0,
+            "arithmetic": 96
+          }
+        }
+      },
+      "provenance": {
+        "baseline": {
+          "ast_sha256": "fc2bf9f89677c1d8f87a07aeaa8af9d39872c82fdb6c8f86977a4220c3f8a177",
+          "csl_sha256": {
+            "code_0_0.csl": "7e0bf208ed3bffa15fe6473f701f15f30b2d244ff6e88a341ff1346ba48f87a3",
+            "layout.csl": "632976a300460078f1205bac8b0518999ad93d4972434bb98dcd81f8fe80aae3"
+          }
+        },
+        "fused": {
+          "ast_sha256": "fc3d6aceafe51c62420f8c1c903a694816fe84b683cd1f1ea1aaddeeb9e8c3e7",
+          "csl_sha256": {
+            "code_0_0.csl": "d9dcae0ddbbde8dad2c72851f038f33e0e7f5b4a7ff76379367360d98a1102dd",
+            "layout.csl": "91b9c2c9e28d7139b01c1296953d7cb9c4aa353e8b5588b8b10880c6e07dafa0"
+          }
+        }
+      }
+    },
+    "fft2d-batch": {
+      "pes": 128,
+      "grid": [
+        4,
+        32
+      ],
+      "baseline_max_cycles": 384,
+      "fused_max_cycles": 384,
+      "baseline_min_cycles": 361,
+      "fused_min_cycles": 361,
+      "baseline_mean_cycles": 374.5,
+      "fused_mean_cycles": 374.5,
+      "ratio_baseline_over_fused": 1.0,
+      "cycle_delta": 0,
+      "removed_x_xaux_stores_per_pe": 24,
+      "cycles_per_removed_store": 0.0,
+      "baseline_max_abs_err": 5.726058697823159e-07,
+      "fused_max_abs_err": 5.726058697823159e-07,
+      "twiddles_preserved": true,
+      "output_bits_identical": true,
+      "sim_wall_seconds": {
+        "baseline": 3.5844421350011544,
+        "fused": 4.466024542001833
+      },
+      "baseline_pe_cycles": [
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ]
+      ],
+      "fused_pe_cycles": [
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ],
+        [
+          381,
+          384,
+          372,
+          361
+        ]
+      ],
+      "csl_counts": {
+        "baseline": {
+          "code_0_0.csl": {
+            "statements": 100,
+            "stores": {
+              "xaux": 40,
+              "x": 54,
+              "tx": 6
+            },
+            "copies": 36,
+            "arithmetic": 64
+          },
+          "code_1_0.csl": {
+            "statements": 100,
+            "stores": {
+              "xaux": 40,
+              "x": 54,
+              "tx": 6
+            },
+            "copies": 36,
+            "arithmetic": 64
+          },
+          "code_2_0.csl": {
+            "statements": 100,
+            "stores": {
+              "xaux": 40,
+              "x": 54,
+              "tx": 6
+            },
+            "copies": 36,
+            "arithmetic": 64
+          },
+          "code_3_0.csl": {
+            "statements": 100,
+            "stores": {
+              "xaux": 40,
+              "x": 54,
+              "tx": 6
+            },
+            "copies": 36,
+            "arithmetic": 64
+          }
+        },
+        "fused": {
+          "code_0_0.csl": {
+            "statements": 76,
+            "stores": {
+              "xaux": 32,
+              "x": 38,
+              "tx": 6
+            },
+            "copies": 12,
+            "arithmetic": 64
+          },
+          "code_1_0.csl": {
+            "statements": 76,
+            "stores": {
+              "xaux": 32,
+              "x": 38,
+              "tx": 6
+            },
+            "copies": 12,
+            "arithmetic": 64
+          },
+          "code_2_0.csl": {
+            "statements": 76,
+            "stores": {
+              "xaux": 32,
+              "x": 38,
+              "tx": 6
+            },
+            "copies": 12,
+            "arithmetic": 64
+          },
+          "code_3_0.csl": {
+            "statements": 76,
+            "stores": {
+              "xaux": 32,
+              "x": 38,
+              "tx": 6
+            },
+            "copies": 12,
+            "arithmetic": 64
+          }
+        }
+      },
+      "provenance": {
+        "baseline": {
+          "ast_sha256": "1df552a7e73975eeb22c712307db6688118cc1b2918bbe2a4f70052d78d75a3d",
+          "csl_sha256": {
+            "code_0_0.csl": "16831e8333f33ad4388f1545be0c1a8156fa2eb9982a7ee3636b669cf1201f73",
+            "code_1_0.csl": "2cb2f690a35556d6ff40fe597575397f0d837e5a16287362747f104a5eaee1c6",
+            "code_2_0.csl": "33fec116b4082967bc541d680fa5811025a593d64676d87583f6e89f050a4cc1",
+            "code_3_0.csl": "51ab19fa4e767cc3adffb2a6bee245f8b698f2ffa1b8f77253dcfdbe00491fcf",
+            "layout.csl": "a7333bde6014606b0c623e4680772e10a266dc7c8392f374855e215221f4e0c0"
+          }
+        },
+        "fused": {
+          "ast_sha256": "4993835cf3cc60a00159be11cd8ce400fb443574df8793d16bd20b14f6c8bbbb",
+          "csl_sha256": {
+            "code_0_0.csl": "8c6a1314730d8d7c702de5fbf2cfc1182712079a496688d14491352bbd7ad74f",
+            "code_1_0.csl": "60f1ad633e8b3f1c1586bbb61608e055640b422acba83c9138820321714aa49c",
+            "code_2_0.csl": "4720c3bb035637f86db7e8ba9d2ad46c92aaae724f750ee4a06690c195db91f9",
+            "code_3_0.csl": "99e965eb059f65e6a99658bd3d328454c719b2860d4208ceecdf1d627350e97c",
+            "layout.csl": "095645afcddc8e0a4a171e9cd72a37a94a5fcc5e255e34a47b92cac2ece88bac"
+          }
+        }
+      }
+    }
+  },
+  "determinism": {
+    "fft1d-8-baseline": {
+      "identical_cycles_and_bits": true,
+      "max_pe_cycles": [
+        398,
+        398
+      ],
+      "sim_wall_seconds": [
+        0.32628364300035173,
+        0.3753414700004214
+      ]
+    },
+    "fft2d-batch-baseline": {
+      "identical_cycles_and_bits": true,
+      "max_pe_cycles": [
+        384,
+        384
+      ],
+      "sim_wall_seconds": [
+        3.5844421350011544,
+        3.8004880160005996
+      ]
+    }
+  },
+  "method": "one sample = one launch on a fresh SdkRuntime of the compiled kernel; cycles are per-PE __benchmark_stop - __benchmark_start timestamp deltas; baseline then fused per family; same seed so inputs are bit-identical across variants",
+  "failures": []
+}

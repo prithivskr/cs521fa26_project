@@ -3,7 +3,7 @@ ROCQ ?= rocq
 OCAMLC ?= ocamlc
 PYTHON ?= .venv/bin/python
 FLAGS = -Q . SpatialCSL
-.PHONY: all check emit lower test numeric-test chain-proof chain-emit chain
+.PHONY: all check emit lower test numeric-test chain-proof chain-emit chain fft-emit fft fft-test fft-perf-sources
 all: check
 SpadaIR.vo: SpadaIR.v
 	$(ROCQ) compile $(FLAGS) $<
@@ -40,8 +40,8 @@ SpadaElaboration.vo: SpadaElaboration.v SpadaEquivalence.vo
 	$(ROCQ) compile $(FLAGS) $<
 SpadaProgramProofs.vo: SpadaProgramProofs.v SpadaExamples.vo SpadaArithmetic.vo SpadaElaboration.vo
 	$(ROCQ) compile $(FLAGS) $<
-check: SummaLocalProof.vo SpadaRoutingExamples.vo SpadaKernelProofs.vo SpadaExamples.vo SpadaArithmetic.vo SpadaElaboration.vo SpadaProgramProofs.vo
-	$(ROCQ) check $(FLAGS) SpatialCSL.SpadaIR SpatialCSL.SpadaExamples SpatialCSL.SpadaArithmetic SpatialCSL.SpadaElaboration SpatialCSL.SpadaProgramProofs SpatialCSL.SpadaKernelProofs SpatialCSL.SpadaRoutingExamples SpatialCSL.SummaLocalProof
+check: SummaLocalProof.vo SpadaRoutingExamples.vo SpadaKernelProofs.vo SpadaExamples.vo SpadaArithmetic.vo SpadaElaboration.vo SpadaProgramProofs.vo FftProofs.vo FftBatchProofs.vo FftReal.vo
+	$(ROCQ) check $(FLAGS) SpatialCSL.SpadaIR SpatialCSL.SpadaExamples SpatialCSL.SpadaArithmetic SpatialCSL.SpadaElaboration SpatialCSL.SpadaProgramProofs SpatialCSL.SpadaKernelProofs SpatialCSL.SpadaRoutingExamples SpatialCSL.SummaLocalProof SpatialCSL.Fft SpatialCSL.FftProofs SpatialCSL.FftBatchProofs SpatialCSL.FftReal
 numeric-test: SpadaArithmetic.vo
 	mkdir -p _build
 	$(ROCQ) compile $(FLAGS) SpadaNumericExtract.v
@@ -116,3 +116,36 @@ chain-emit: chain-proof ChainReduceExtract.v chain_emit.ml
 chain: chain-emit
 	$(PYTHON) spada_bridge.py generated-spada/chain-reduce.json --arch wse3 --output generated-spada/chain-reduce-wse3
 	$(PYTHON) spada_bridge.py generated-spada/chain-reduce-recvfirst.json --arch wse3 --output generated-spada/chain-reduce-recvfirst-wse3
+
+Fft.vo: Fft.v SpadaArithmetic.vo SpadaElaboration.vo
+	$(ROCQ) compile $(FLAGS) $<
+FftProofs.vo: FftProofs.v Fft.vo SpadaDeployment.vo
+	$(ROCQ) compile $(FLAGS) $<
+FftBatchProofs.vo: FftBatchProofs.v FftProofs.vo
+	$(ROCQ) compile $(FLAGS) $<
+FftReal.vo: FftReal.v FftBatchProofs.vo
+	$(ROCQ) compile $(FLAGS) $<
+FFT_KERNELS = fft1d-4-baseline fft1d-4-fused fft1d-8-baseline fft1d-8-fused \
+	fft2d-baseline fft2d-fused fft1d-8-batch-baseline fft1d-8-batch-fused \
+	fft2d-batch-baseline fft2d-batch-fused
+fft-emit: Fft.vo FftExtract.v fft_emit.ml
+	mkdir -p _build
+	$(ROCQ) compile $(FLAGS) FftExtract.v
+	$(OCAMLC) -c -o _build/fft_generated.cmi _build/fft_generated.mli
+	$(OCAMLC) -I _build -c -o _build/fft_generated.cmo _build/fft_generated.ml
+	$(OCAMLC) -I _build -c -o _build/fft_emit.cmo fft_emit.ml
+	$(OCAMLC) -I _build -o _build/fft_emit _build/fft_generated.cmo _build/fft_emit.cmo
+	./_build/fft_emit
+fft: fft-emit
+	for k in $(FFT_KERNELS); do \
+	  $(PYTHON) spada_bridge.py generated-spada/$$k.json --arch wse3 --output generated-spada/$$k-wse3 || exit 1; \
+	done
+fft-test: fft-emit FftProofs.vo FftBatchProofs.vo FftReal.vo
+	$(ROCQ) check -silent $(FLAGS) SpatialCSL.Fft SpatialCSL.FftProofs SpatialCSL.FftBatchProofs SpatialCSL.FftReal
+	$(PYTHON) -m unittest -v test_fft
+
+# Development-host step only; the simulator runner never calls this target.
+fft-perf-sources: fft-emit
+	for k in $(FFT_KERNELS); do \
+	  $(PYTHON) spada_bridge.py generated-spada/$$k.json --arch wse3 --benchmarking --output generated-spada/$$k-perf-wse3 || exit 1; \
+	done

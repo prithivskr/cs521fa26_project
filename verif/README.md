@@ -299,6 +299,11 @@ The SDK-style SUMMA matrix multiplication example, accumulator optimization,
 proofs, generated CSL and explicit proof boundaries are documented in
 [SUMMA.md](SUMMA.md). Build it with `make -f Full.mk summa summa-test`.
 
+The SDK radix-2 FFT example (1D N = 4 and N = 8, 2D 4x4, and 128-PE batches),
+the reshape-copy fusion, its proofs, the WSE-3 simulator results and the proof
+boundary are documented in [FFT.md](FFT.md). Build it with
+`make -f Full.mk fft fft-test`.
+
 ## Hardware-agnostic kernel proofs
 
 `SpadaDataflow.v` gives `Spada.kernel` terms a value semantics taken from

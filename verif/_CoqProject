@@ -29,3 +29,8 @@ ChainReduceProof.v
 SpadaRaces.v
 SpadaDeadlock.v
 SummaProof.v
+Fft.v
+FftProofs.v
+FftBatchProofs.v
+FftReal.v
+FftExtract.v

@@ -300,6 +300,19 @@ nix develop -c bash -c 'cd compiler && "$PYTHON" -B benchmark.py table'
 
 `compiler/benchmark_results.json` (schema `spada-bench/1`) records the frozen protocol, toolchain and source hashes, the resolved endpoint (transport, model and host), per-arm search statistics and validation reports, and a per-arm speed label. A speed comparison qualifies only if a frozen winner passed fresh validation, a compatible baseline exists, the claim is `win`, `tie` or `loss`, and the workload is `qualified` or `weak_signal` (or the small debug workload). Otherwise the label states why and lists the non-qualifying timing samples separately. The file contains no prompts, hypotheses, credentials, user names or absolute paths, and the writer refuses to save one that does.
 
+**Measured pilot (`compiler/benchmark_results.json`, status `complete`).** Six arms ran: the three strategies on the small debug workload and on the frozen large `6,6,6` workload, with `--feedback deep`, two workers for the parallel strategies, and the per-arm caps above. All six arms completed, each stopping at its token cap. Totals across all attempts: 2,914,502 tokens, 197 model calls and 1 search simulator launch. These numbers describe this pilot only; they are not a performance result for any kernel.
+
+| Workload | Strategy | Proved / submitted | Outcome | Fresh validation |
+| --- | --- | --- | --- | --- |
+| Small `2,3,2` (debug) | serial | 0 / 2 | Both rejected as incorrect. No verified implementation. | References qualified; no candidate. |
+| Small | independent | 4 / 6 | All 4 proved candidates failed to build; 1 unproved and 1 incorrect. No verified implementation. | References qualified; no candidate. |
+| Small | shared | 1 / 2 | One measured candidate. | Tied `cached-split`: both 7,192 cycles, speedup 1.0, `clear_win` false. |
+| Large `6,6,6` (`weak_signal`) | serial | 3 / 9 | All 3 proved candidates failed to build. No verified implementation. | `cached-split` 13,816, `baseline-split` 14,542; no candidate. |
+| Large | independent | 0 / 6 | All 6 rejected as incorrect. No verified implementation. | `cached-split` 13,812, `baseline-split` 14,543; no candidate. |
+| Large | shared | 4 / 4 | All 4 proved candidates failed to build. No verified implementation. | `cached-split` 13,815, `baseline-split` 14,545; no candidate. |
+
+The only measured candidate is on the small debug workload, where it matches the faster reference within noise; it is not a speedup. On the large `weak_signal` workload, all references remained compatible (fresh `cached-split` medians 13,812 to 13,816, `baseline-split` 14,542 to 14,545) but no candidate was verified, so there is **no speed claim**. The small workload exists for correctness and telemetry, and the large one has a kernel share below 25% (see [Workload qualification](#workload-qualification)); neither supports a general claim about the strategies. The 197 model calls and 2.9 million tokens also show the pilot's cost, not a convergence result.
+
 After search, the controller freezes the fastest measured candidate and validates it and the references in a fresh directory as described above. The summary reports **speedup = fastest compatible reference cycles / candidate cycles** (medians), the claim defined [above](#fair-performance-comparison), proof rate, time to first proof and total search cost. If no program passes, the verdict is *no verified implementation*. A correct program that loses is reported as a loss. There is never a fallback to a reference.
 
 ## Bottleneck analysis is an agent tool

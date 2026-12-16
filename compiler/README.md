@@ -8,6 +8,50 @@ See [`DESIGN.md`](DESIGN.md) for the full trust boundary, proof-gate invariants,
 
 ---
 
+## Docker shell (Linux x86-64)
+
+From the repository root, use Docker with BuildKit. No host Nix install is needed.
+Put the [Cerebras SDK 2.10.1](https://www.cerebras.ai/developers/sdk-request)
+archive in a separate directory as `cerebras-sdk.tar.gz`. The full image installs
+the hash-pinned SDK and locked Python packages at build time. No archive mount or
+dependency downloads are needed at launch.
+
+```bash
+docker build --build-context sdk=/path/to/sdk-directory -t spada-compiler:full .
+mkdir -p output
+docker run --rm -it --device /dev/fuse \
+  --security-opt seccomp=unconfined --security-opt systempaths=unconfined \
+  --security-opt apparmor=unconfined \
+  -e OPENAI_BASE_URL -e OPENAI_API_KEY -e OPENAI_MODEL \
+  -v "$PWD/output:/output" spada-compiler:full
+```
+
+This opens the default Nix development shell in `/home/compiler` as UID 1000.
+Use the commands below without `nix develop`; write bundles to `-o /output/ping_out`
+to keep them after exit. Pass model credentials only at runtime. The SDK runs
+[Apptainer inside Docker](https://apptainer.org/docs/admin/main/installation.html#running-inside-docker),
+which needs user namespaces, FUSE and relaxed isolation. Use a trusted host and
+inputs. Omit the AppArmor flag on hosts without AppArmor.
+
+For proofs without the SDK, no extra devices or security options are needed.
+Passing a command runs it in the same environment instead of opening Bash:
+
+```bash
+docker build --target proofs -t spada-compiler:proofs .
+docker run --rm spada-compiler:proofs ./compiler/run public --spec compiler/examples/PingDouble.v
+```
+
+### Publishing to Docker Hub
+
+**Do not redistribute the full image without written permission from Cerebras.**
+To publish the SDK-free image built above:
+
+```bash
+docker login
+docker tag spada-compiler:proofs "$DOCKERHUB_USER/spada-compiler:proofs"
+docker push "$DOCKERHUB_USER/spada-compiler:proofs"
+```
+
 ## Quick Start: Compile a Math Spec
 
 Enter the Nix shell from the repository root (`nix develop` for Rocq + Cerebras SDK; `nix develop .#proofs` for proof-only runs without the SDK):
@@ -259,7 +303,7 @@ Layer 4 — Plugins, CLI & Experiment Drivers
 
 Prerequisites:
 - Nix with flakes enabled (`flake.nix` provides Rocq 9.1.1, Stdlib, OCaml, Python 3.13, and in the default shell Cerebras SDK 2.10.1 + Apptainer)
-- `uv` on `PATH` (Python dependencies pinned in [`pyproject.toml`](pyproject.toml) and [`uv.lock`](uv.lock))
+- Both Nix shells include `uv` (Python dependencies pinned in [`pyproject.toml`](pyproject.toml) and [`uv.lock`](uv.lock))
 - `bun` on `PATH` only if using `--transport cf`
 
 ```bash

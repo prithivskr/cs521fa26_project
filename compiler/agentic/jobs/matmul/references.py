@@ -1,10 +1,13 @@
-"""Hidden calibration inputs, never part of the agent's public API or search graph.
+"""Rocq-extracted calibration inputs and the optional optimized search parent.
 
 The two upstream SpaDA SUMMA schedules (``Summa.lower`` in ``verif/Summa.v``)
-accumulate into ``c`` with fused multiply-add nodes. This job requires the
-product and the sum to be rounded separately, so the only adaptation is to
-replace each ``FusedMultiplyAdd acc x y`` by ``acc + (x * y)``: the operands,
-their order, the schedule and the communication are unchanged. ``c`` starts at
+accumulate into ``c`` with fused multiply-add nodes. Under the real contract a
+fused multiply-add is exactly ``a + b * c``, so the fused originals and their
+split forms are both valid refinements, and the offline checker proves both.
+The references keep the split form of the earlier bit-exact protocol, so that
+calibration and the historical measurements compare the same kernels: each
+``FusedMultiplyAdd acc x y`` becomes ``acc + (x * y)``, with the operands,
+their order, the schedule and the communication unchanged. ``c`` starts at
 +0.0f because the frozen loader uploads it inside the measured job.
 """
 
@@ -12,7 +15,8 @@ import json
 from pathlib import Path
 import shutil
 
-from .proof import Shape, VERIF, _run
+from . import Shape
+from ...proof import VERIF, _run
 
 ORDERS = ('baseline', 'cached')
 EMIT_BYTES = 512 << 20  # unrolled large tiles (e.g. 32x32x32) exceed the 64 MiB default log cap

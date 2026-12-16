@@ -1,6 +1,11 @@
-"""Trusted f32 test oracle for the product-only matrix job of DESIGN.md.
+"""Historical IEEE f32 reference arithmetic for matmul control and witness diagnostics.
 
-For every cell the reference is the split-rounding recurrence
+This module is used solely for matmul control diagnostics and concrete witness
+execution in ``witness.py``; it is NOT device-output validation.  The sole
+correctness guarantee of an accepted kernel is its formal Rocq refinement proof
+of ``Matmul.valid`` over exact reals.
+
+For every cell the historical reference is the split-rounding recurrence
 
     s[0] = +0.0f;  s[k+1] = Plus(s[k], Times(A[i,k], B[k,j]));  C[i,j] = s[K]
 
@@ -17,10 +22,10 @@ accelerator: each call first probes the host's float32 multiply/add against the
 transliteration on special operands (catching flush-to-zero and similar modes),
 then recomputes the whole result exactly when it is small and a bounded sample
 of cells (diagonal first, where the planted witnesses live) otherwise.  Any
-disagreement raises :class:`OracleError`; the oracle never answers with an
-unchecked host result.
+disagreement raises :class:`OracleError`; the diagnostic path never answers
+with an unchecked host result.
 
-Comparison policy (owned by this job, not the compiler): result bits must be
+Historical comparison policy (``compare``): result bits must be
 identical except for NaN payloads.  Following IEEE 754 interchange formats, the
 sign bit and the quiet/signalling bit (fraction bit 22) are not payload: a NaN
 matches a NaN with the same sign and quiet bit, so the reference's
@@ -39,7 +44,8 @@ import secrets
 import numpy as np
 
 __all__ = [
-    "FINAL_CASES",
+    "IEEE_CASES",
+    "IEEE_POLICY",
     "MAX_ERRORS",
     "NAN_BITS",
     "OracleError",
@@ -300,9 +306,9 @@ def expected(a: np.ndarray, b: np.ndarray) -> np.ndarray:
 
 
 # ---------------------------------------------------------------------------
-# Input cases
+# Historical IEEE diagnostic input cases
 
-FINAL_CASES: tuple[str, ...] = (
+IEEE_CASES: tuple[str, ...] = (
     "fast",
     "cancel",
     "subnormal",
@@ -316,7 +322,11 @@ _SEEDED = re.compile(r"(random|bits):(0|[1-9][0-9]*)")
 
 
 def fresh_case(kind: str = "random") -> str:
-    """A new ``random:<seed>``/``bits:<seed>`` case from a fresh 64-bit seed."""
+    """A new ``<kind>:<seed>`` diagnostic case from a fresh 64-bit seed.
+
+    Supported families are ``random`` (finite normals) and ``bits`` (arbitrary
+    32-bit patterns, NaNs and infinities included).
+    """
     if kind not in ("random", "bits"):
         raise ValueError(f"unknown seeded case kind {kind!r}")
     return f"{kind}:{secrets.randbits(64)}"
@@ -505,14 +515,15 @@ _CASES = {
     "overflow": _case_overflow,
     "special": _case_special,
 }
+_SEEDED_CASES = {"random": _case_random, "bits": _case_bits}
 
 
 def inputs(shape: tuple[int, int, int], case: str) -> tuple[np.ndarray, np.ndarray]:
     """Global row-major float32 A (2mt x 2kt) and B (2kt x 2nt) for ``case``.
 
-    ``case`` is one of the named cases or ``random:<seed>``/``bits:<seed>`` with
-    a canonical decimal seed. Output is a deterministic function of
-    ``(shape, case)``.
+    ``case`` is one of the named IEEE diagnostic cases or ``random:<seed>`` /
+    ``bits:<seed>`` with a canonical decimal seed. Output is a deterministic
+    function of ``(shape, case)``.
     """
     if (
         not isinstance(shape, tuple)
@@ -522,7 +533,7 @@ def inputs(shape: tuple[int, int, int], case: str) -> tuple[np.ndarray, np.ndarr
         raise ValueError(f"shape must be a tuple of three positive ints, got {shape!r}")
     seeded = _SEEDED.fullmatch(case) if isinstance(case, str) else None
     if seeded:
-        build = _case_random if seeded.group(1) == "random" else _case_bits
+        build = _SEEDED_CASES[seeded.group(1)]
     elif case in _CASES:
         build = _CASES[case]
     else:
@@ -536,9 +547,17 @@ def inputs(shape: tuple[int, int, int], case: str) -> tuple[np.ndarray, np.ndarr
 
 
 # ---------------------------------------------------------------------------
-# Comparison
+# Historical IEEE comparison (bit-exact against ``expected``)
 
 MAX_ERRORS = 16
+
+IEEE_POLICY = {
+    "name": "ieee-f32-split-rounding-bits",
+    "version": 1,
+    "historical": True,
+    "reference": "split-rounding f32 recurrence s[0] = +0, s[k+1] = Plus(s[k], Times(A[i,k], B[k,j]))",
+    "rule": "identical bits except NaN payload; NaN sign and quiet bit must agree",
+}
 
 
 def _ordered(bits: np.ndarray) -> np.ndarray:
@@ -552,9 +571,10 @@ def _show(bits: int) -> str:
 
 
 def compare(actual: np.ndarray, want: np.ndarray) -> dict:
-    """Compare a candidate C with ``expected``'s result under the job policy.
+    """Historical diagnostic: compare a C bit-exactly with ``expected``'s result.
 
-    Returns a JSON-serialisable dict: ``ok``, ``cells``, ``mismatches``,
+    Used only for matmul witness/control diagnostics. Returns a JSON-serialisable
+    dict: ``ok``, ``policy`` (``IEEE_POLICY``), ``cells``, ``mismatches``,
     ``kinds`` (count per mismatch kind), ``max_ulps`` (over non-NaN mismatches,
     or null), ``errors`` (first ``MAX_ERRORS`` mismatches in row-major order)
     and ``truncated``. A missing/ill-typed/ill-shaped result gives ``ok`` false
@@ -571,6 +591,7 @@ def compare(actual: np.ndarray, want: np.ndarray) -> dict:
         )
         return {
             "ok": False,
+            "policy": IEEE_POLICY,
             "error": f"expected float32 array of shape {list(want.shape)}, got {got}",
             "cells": cells,
             "mismatches": None,
@@ -620,6 +641,7 @@ def compare(actual: np.ndarray, want: np.ndarray) -> dict:
         errors.append(entry)
     return {
         "ok": flat.size == 0,
+        "policy": IEEE_POLICY,
         "cells": cells,
         "mismatches": int(flat.size),
         "kinds": kinds,

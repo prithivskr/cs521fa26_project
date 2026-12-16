@@ -1,32 +1,47 @@
-"""Private proof controls: what the checker must accept and what it must reject.
+"""Private proof controls: what the refinement gate must accept and what it must reject.
 
-Positive controls are the two upstream SUMMA schedules adapted to split
-rounding. Negative controls are small, deliberate mutations of them:
+The contract is ``Matmul.valid`` over exact reals, so a control is judged by
+whether its kernel refines C = A*B, never by f32 agreement with one
+evaluation order. Kernels:
 
-* ``wrong-index``  one A operand reads the neighbouring element;
-* ``fused``        the unmodified upstream kernel (single-rounding FMA);
-* ``reordered``    the cached schedule sums each cell's products in reverse k order;
+* ``baseline-split``, ``cached-split``  the upstream SUMMA schedules, products split from sums;
+* ``fused``        the unmodified upstream kernel (fused multiply-add, exactly ``a + b*c`` in R);
+* ``reordered``    the cached schedule summing each cell's products in reverse k order;
+* ``wrong-index``  one A operand reads the neighbouring element (does not refine A*B);
+* ``dropped``      one accumulator update is removed (one product missing, does not refine A*B);
 * ``crossed``      a valid kernel plus a crossed two-stream exchange (``SpadaDeadlock.Crossed``)
                    whose value run succeeds but which can block at capacity one;
 * ``scratch``      the cached schedule without its accumulator initialisation, so the
                    result depends on private initial contents.
 
-A control passes when the checker's outcome matches the expectation and, for
-wrong values, a concrete counterexample is produced. ``scratch`` is also run
-concretely with different private fills to show the dependence directly.
-Everything here runs in the proof-only toolchain (no SDK).
+Kernels without an agent proof go through the private offline checker, which
+proves the split and fused references but leaves the valid ``reordered``
+kernel *unproved*: an IEEE difference found for it is diagnostic only and must
+never turn into an ``incorrect`` verdict. Given a hand proof (``manual_proof``,
+kept outside the agent-visible tree), ``reordered-proof`` must prove through the
+same gate as agent proofs, and the same proof must fail on ``wrong-index``.
+Proof controls submit agent proof text for the valid ``cached-split`` kernel:
+an incomplete proof, the unavailable offline automation, and vernacular or
+``admit`` disguised as tactics, all rejected at gate ``proof`` with
+path-free diagnostics. ``scratch`` is also run concretely with different
+private fills to show the dependence directly. Everything here runs in the
+proof-only toolchain (no SDK).
 """
 
 import copy
 import json
+import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from .evaluate import evaluate
-from .proof import Shape, Unproved, save, witness
+from . import Shape, matmul_job
 from .references import _split, originals
+from .witness import witness
+from ...evaluate import evaluate
+from ...proof import Unproved, save
 
-INFRASTRUCTURE = ('tool', 'timeout', 'resource', 'export', 'assumptions', 'proof')
+# Gates which say nothing about the kernel: a negative control rejected there is not met.
+INFRASTRUCTURE = ('tool', 'timeout', 'resource', 'export', 'assumptions')
 
 
 def _walk(node):
@@ -107,6 +122,18 @@ def reordered(ir: dict) -> dict:
     return ir
 
 
+def dropped(ir: dict) -> dict:
+    """Remove the first accumulator update, so one cell misses one product."""
+    ir = copy.deepcopy(ir)
+    for node in _walk(ir):
+        statements = node.get('statements') if node.get('$node') == 'ComputeBlock' else None
+        for index, statement in enumerate(statements or ()):
+            if _is_update(statement):
+                del statements[index]
+                return ir
+    raise ValueError('no accumulator update to drop')
+
+
 def uninitialised(ir: dict) -> dict:
     """Drop every ``acc = c[...]`` so accumulation starts from private scratch."""
     ir = copy.deepcopy(ir)
@@ -179,16 +206,32 @@ def crossed(ir: dict) -> dict:
     return ir
 
 
-# name -> (expect proved, accepted rejection gates or None for any non-infrastructure gate)
-EXPECT = {
-    'baseline-split': (True, None),
-    'cached-split': (True, None),
-    'wrong-index': (False, ('witness',)),
-    'fused': (False, ('witness',)),
-    'reordered': (False, ('witness',)),
-    'crossed': (False, ('deadlock', 'ir:deadlock', 'ir:stuck')),
-    'scratch': (False, ('ir:uninitialized', 'witness')),
+# Agent proof text which must never be accepted, submitted for the valid ``cached-split``.
+FAILED_PROOFS = {
+    'incomplete-proof': 'split.\n',  # leaves the remaining conjuncts open
+    'automation-proof': 'apply check_sound; vm_compute; reflexivity.\n',  # offline checker not loaded
+    'vernacular-proof': 'Admitted.\n',  # parsed as a tactic expression, never as a command
+    'admit-proof': 'admit.\n',  # refused before Rocq runs
 }
+MANUAL = 'manual'  # the caller's hand proof
+
+# name -> (kernel, proof: None (offline checker), MANUAL or a FAILED_PROOFS key,
+#          expect proved, accepted rejection gates, required status when rejected or None)
+CONTROLS = {
+    'baseline-split': ('baseline-split', None, True, None, None),
+    'cached-split': ('cached-split', None, True, None, None),
+    'fused': ('fused', None, True, None, None),
+    # Valid in R but beyond the offline checker: inconclusive, never refuted by an IEEE difference.
+    'reordered': ('reordered', None, False, ('unclosed',), 'unproved'),
+    'reordered-proof': ('reordered', MANUAL, True, None, None),
+    'wrong-index': ('wrong-index', None, False, ('unclosed',), 'unproved'),
+    'wrong-index-proof': ('wrong-index', MANUAL, False, ('proof',), 'unproved'),
+    'dropped': ('dropped', None, False, ('unclosed',), 'unproved'),
+    'crossed': ('crossed', None, False, ('deadlock', 'ir:deadlock', 'ir:stuck'), None),
+    'scratch': ('scratch', None, False, ('ir:uninitialized', 'unclosed'), None),
+    **{name: ('cached-split', name, False, ('proof',), 'unproved') for name in FAILED_PROOFS},
+}
+ABSOLUTE = re.compile(r'(?<![\w<])/(?:[\w.+@-]+/)+')
 
 
 def kernels(source: Path, shape: Shape) -> dict[str, dict]:
@@ -197,21 +240,39 @@ def kernels(source: Path, shape: Shape) -> dict[str, dict]:
     return {
         'baseline-split': baseline,
         'cached-split': cached,
-        'wrong-index': wrong_index(baseline, shape),
         'fused': fused['baseline'],
         'reordered': reordered(cached),
+        'wrong-index': wrong_index(baseline, shape),
+        'dropped': dropped(cached),
         'crossed': crossed(baseline),
         'scratch': uninitialised(cached),
     }
 
 
+def _met(spec: tuple, outcome: dict, verdict: str | None) -> bool:
+    _, proof, proved, gates, status = spec
+    if proved:
+        return outcome['proved']
+    gate = outcome.get('gate')
+    if outcome['proved'] or gate in INFRASTRUCTURE or (gates is not None and gate not in gates):
+        return False
+    if status is not None and outcome['status'] != status:
+        return False
+    if gate == 'unclosed' and not (verdict or '').startswith('mismatch'):
+        return False  # a non-refining kernel must show up as a value mismatch
+    # Diagnostics returned to an agent never reveal host paths.
+    return proof is None or not ABSOLUTE.search(json.dumps([outcome.get('error'), outcome.get('feedback')]))
+
+
 def _model_verdict(lib: Path, directory: Path, valid: dict, mutated: dict, shape: Shape) -> dict:
-    """Ask the trusted model's ``Matmul.diagnose`` directly, past the static pre-checks."""
-    from .ir import validate
-    from .proof import _diagnose, _instance
+    """Ask the offline ``MatmulChecker.diagnose`` directly, past the static pre-checks."""
+    from ...ir import validate
+    from ...proof import _definitions, _diagnose
+    job = matmul_job(shape)
     directory.mkdir(parents=True)
     try:
-        gate, text = _diagnose(lib, directory, *_instance(mutated, validate(valid, shape), shape))
+        order = validate(valid, job.abi)
+        gate, text = _diagnose(lib, directory, _definitions(mutated, order), job.proof)
     except Unproved as exc:
         return {'error': str(exc)}
     return {'gate': gate, 'verdict': text}
@@ -219,8 +280,9 @@ def _model_verdict(lib: Path, directory: Path, valid: dict, mutated: dict, shape
 
 def _scratch_dependence(lib: Path, directory: Path, cached: dict, mutated: dict, shape: Shape) -> dict:
     """Run the scratch control concretely, bypassing the static initialisation check."""
-    from .ir import validate
-    order = validate(cached, shape)  # identical communication, hence identical schedule
+    from ...ir import validate
+    job = matmul_job(shape)
+    order = validate(cached, job.abi)  # identical communication, hence identical schedule
     try:
         found = witness(lib, directory, mutated, shape, order)
     except Unproved as exc:
@@ -228,33 +290,43 @@ def _scratch_dependence(lib: Path, directory: Path, cached: dict, mutated: dict,
     return {'found': found is not None, 'witness': found}
 
 
-def controls(lib: Path, directory: Path, shape: Shape, *, workers: int = 4) -> dict:
-    """Run every control through the real proof gate (proof only, no simulator)."""
+def controls(lib: Path, directory: Path, shape: Shape, *, workers: int = 4,
+             manual_proof: str | None = None) -> dict:
+    """Run every control through the real proof gate (proof only, no simulator).
+
+    ``manual_proof`` is a hand-written tactic proof of ``Matmul.valid`` for this
+    tile; without it the controls that need one are not run (``manual_proof``
+    is false in the report).
+    """
     directory = Path(directory).resolve()
     directory.mkdir(parents=True)
+    job = matmul_job(shape)
     programs = kernels(directory / 'source', shape)
     for name, ir in programs.items():
         save(directory / f'{name}.json', ir)
+    texts = {**FAILED_PROOFS, MANUAL: manual_proof}
+    names = [name for name, spec in CONTROLS.items() if spec[1] != MANUAL or manual_proof is not None]
 
     def run(name: str) -> tuple[str, dict]:
-        outcome = evaluate(lib, directory / name, programs[name], shape, lambda: None, proof_only=True)
-        proved, gates = EXPECT[name]
-        gate = outcome.get('gate')
-        if proved:
-            met = outcome['proved']
-        else:
-            met = (not outcome['proved'] and gate not in INFRASTRUCTURE
-                   and (gates is None or gate in gates))
-        entry = {'expect': 'proved' if proved else 'rejected', 'met': met,
-                 'status': outcome['status'], 'gate': gate, 'error': outcome.get('error'),
+        spec = CONTROLS[name]
+        kernel, proof, proved, gates, status = spec
+        outcome = evaluate(lib, directory / name, programs[kernel], job, lambda: None,
+                           proof=texts[proof] if proof else None, proof_only=True)
+        feedback = outcome.get('feedback') or {}
+        verdict = feedback.get('verdict') if isinstance(feedback, dict) else None
+        entry = {'kernel': kernel, 'proof': 'offline' if proof is None else proof,
+                 'expect': 'proved' if proved else 'rejected', 'met': _met(spec, outcome, verdict),
+                 'status': outcome['status'], 'gate': outcome.get('gate'), 'error': outcome.get('error'),
                  'feedback': outcome.get('feedback'), 'ir_hash': outcome['ir_hash'],
                  'seconds': outcome['seconds']}
         if gates:
             entry['expected_gates'] = list(gates)
+        if status:
+            entry['expected_status'] = status
         return name, entry
 
     with ThreadPoolExecutor(max(1, workers)) as pool:
-        results = dict(pool.map(run, programs))
+        results = dict(pool.map(run, names))
     scratch = _scratch_dependence(lib, directory / 'scratch-concrete', programs['cached-split'],
                                   programs['scratch'], shape)
     results['scratch']['concrete'] = scratch
@@ -265,6 +337,6 @@ def controls(lib: Path, directory: Path, shape: Shape, *, workers: int = 4) -> d
     results['crossed']['model'] = model
     results['crossed']['met'] = results['crossed']['met'] and model.get('gate') == 'deadlock'
     report = {'tile': list(shape), 'ok': all(entry['met'] for entry in results.values()),
-              'controls': results}
+              'manual_proof': manual_proof is not None, 'controls': results}
     save(directory / 'controls.json', report)
     return report

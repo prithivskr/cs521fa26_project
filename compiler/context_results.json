@@ -479,65 +479,260 @@
      "clear_win": false
     }
    ]
+  },
+  {
+   "cohort": "r2-16",
+   "context_tokens": 16000,
+   "started": "2026-12-16T17:17:47+00:00",
+   "finished": "2026-12-16T17:44:33+00:00",
+   "heads": [
+    "08131e25cf18ff858f8cd852b61abf054f5cc295"
+   ],
+   "dirty_manifests": 0,
+   "source_map_sha256": [
+    "aee7765b5d56ab5dc3a1b1431e89a599c4c8c423c1a7a0eaae4837856d23144c"
+   ],
+   "plan_sha256": "c8cbe2d6962f1c9bea74c322f76beb391330c9495256d4dff421e562b8ef2041",
+   "inputs_sha256": "7d47e1bbe242275472c2f9770d3b07f638fb214409643e10d286db69cac8182b",
+   "prompt_sha256": "8fe13fe7e3b408f467963c52c215013fdb4d068ba466a8f718550e6903c8c928",
+   "cases_sha256": "c79ba5cb94429b5938b0ddff58a5a916e9ca25082e83bf8301298f86790f4b4d",
+   "totals": {
+    "arms": 3,
+    "tokens": 1330523,
+    "calls": 117,
+    "failed_calls": 0,
+    "unknown_usage_calls": 0,
+    "overrun_calls": 0,
+    "search_launches": 2,
+    "validation_runs": 112,
+    "compactions": 9,
+    "workspace_resource_messages": 11,
+    "submitted": 4,
+    "proved": 2,
+    "fresh_qualified": 2,
+    "outcomes": {
+     "incorrect": 2,
+     "measured": 2
+    },
+    "claims": {
+     "loss": 2,
+     "no_candidate": 1
+    }
+   },
+   "arms": [
+    {
+     "strategy": "serial",
+     "workers": 1,
+     "status": "complete",
+     "stop": "tokens",
+     "attempts": 1,
+     "tokens": 441515,
+     "calls": 41,
+     "search_launches": 1,
+     "validation_runs": 42,
+     "compactions": 3,
+     "submitted": 2,
+     "proved": 1,
+     "workspace_resource_messages": 1,
+     "outcomes": {
+      "incorrect": 1,
+      "measured": 1
+     },
+     "fresh_cases": 9,
+     "fresh_qualified": true,
+     "claim": "loss",
+     "elapsed_search_s": 961.678,
+     "fresh_status": {
+      "baseline-split": "qualified",
+      "cached-split": "qualified",
+      "candidate": "qualified"
+     },
+     "best_id": "w0.0",
+     "ir_hash": "714b6b150d88f60b32b04e65aaad8cd2e204679423bc34b66ca0784b0cc45f91",
+     "fresh_proved": true,
+     "fresh_samples": {
+      "baseline-split": [
+       14545,
+       14550,
+       14540,
+       14547,
+       14545
+      ],
+      "cached-split": [
+       13825,
+       13816,
+       13822,
+       13823,
+       13828
+      ],
+      "candidate": [
+       21471,
+       21467,
+       21472,
+       21467,
+       21467
+      ]
+     },
+     "median_cycles": {
+      "baseline-split": 14545,
+      "cached-split": 13823,
+      "candidate": 21467
+     },
+     "fastest_compatible": "cached-split",
+     "clear_win": false
+    },
+    {
+     "strategy": "independent",
+     "workers": 2,
+     "status": "complete",
+     "stop": "tokens",
+     "attempts": 1,
+     "tokens": 447488,
+     "calls": 40,
+     "search_launches": 0,
+     "validation_runs": 28,
+     "compactions": 3,
+     "submitted": 0,
+     "proved": 0,
+     "workspace_resource_messages": 6,
+     "outcomes": {},
+     "fresh_cases": 9,
+     "fresh_qualified": false,
+     "claim": "no_candidate",
+     "elapsed_search_s": 547.403,
+     "invalid_calls": 3,
+     "fresh_status": {
+      "baseline-split": "qualified",
+      "cached-split": "qualified"
+     },
+     "reference_medians": {
+      "baseline-split": 14546,
+      "cached-split": 13816
+     }
+    },
+    {
+     "strategy": "shared",
+     "workers": 2,
+     "status": "complete",
+     "stop": "tokens",
+     "attempts": 1,
+     "tokens": 441520,
+     "calls": 36,
+     "search_launches": 1,
+     "validation_runs": 42,
+     "compactions": 3,
+     "submitted": 2,
+     "proved": 1,
+     "workspace_resource_messages": 4,
+     "outcomes": {
+      "incorrect": 1,
+      "measured": 1
+     },
+     "fresh_cases": 9,
+     "fresh_qualified": true,
+     "claim": "loss",
+     "elapsed_search_s": 503.276,
+     "fresh_status": {
+      "baseline-split": "qualified",
+      "cached-split": "qualified",
+      "candidate": "qualified"
+     },
+     "best_id": "w0.0",
+     "ir_hash": "d390b108dad7fafa8858921f3ee3f29536fad8ea4846a05801f129ea04eb24d0",
+     "fresh_proved": true,
+     "fresh_samples": {
+      "baseline-split": [
+       14554,
+       14545,
+       14546,
+       14577,
+       14547
+      ],
+      "cached-split": [
+       13820,
+       13813,
+       13814,
+       13822,
+       13813
+      ],
+      "candidate": [
+       277782,
+       277814,
+       277795,
+       277791,
+       277820
+      ]
+     },
+     "median_cycles": {
+      "baseline-split": 14547,
+      "cached-split": 13814,
+      "candidate": 277795
+     },
+     "fastest_compatible": "cached-split",
+     "clear_win": false
+    }
+   ]
   }
  ],
  "totals": {
-  "arms": 9,
-  "tokens": 3927125,
-  "calls": 322,
+  "arms": 12,
+  "tokens": 5257648,
+  "calls": 439,
   "failed_calls": 0,
   "unknown_usage_calls": 0,
   "overrun_calls": 0,
-  "search_launches": 2,
-  "validation_runs": 266,
-  "compactions": 7,
-  "workspace_resource_messages": 48,
-  "submitted": 5,
-  "proved": 2,
-  "fresh_qualified": 1,
+  "search_launches": 4,
+  "validation_runs": 378,
+  "compactions": 16,
+  "workspace_resource_messages": 59,
+  "submitted": 9,
+  "proved": 4,
+  "fresh_qualified": 3,
   "outcomes": {
-   "incorrect": 3,
-   "measured": 2
+   "incorrect": 5,
+   "measured": 4
   },
   "claims": {
-   "no_candidate": 8,
-   "loss": 1
+   "no_candidate": 9,
+   "loss": 3
   },
-  "elapsed_s": 3368
+  "elapsed_s": 4985
  },
  "by_context": {
   "16000": {
-   "arms": 3,
-   "tokens": 1322151,
-   "calls": 125,
+   "arms": 6,
+   "tokens": 2652674,
+   "calls": 242,
    "failed_calls": 0,
    "unknown_usage_calls": 0,
    "overrun_calls": 0,
-   "search_launches": 0,
-   "validation_runs": 84,
-   "compactions": 7,
-   "workspace_resource_messages": 15,
-   "submitted": 1,
-   "proved": 0,
-   "fresh_qualified": 0,
+   "search_launches": 2,
+   "validation_runs": 196,
+   "compactions": 16,
+   "workspace_resource_messages": 26,
+   "submitted": 5,
+   "proved": 2,
+   "fresh_qualified": 2,
    "outcomes": {
-    "incorrect": 1
+    "incorrect": 3,
+    "measured": 2
    },
    "claims": {
-    "no_candidate": 3
+    "no_candidate": 4,
+    "loss": 2
    },
    "by_strategy": {
     "serial": {
-     "arms": 1,
-     "fresh_qualified": 0
+     "arms": 2,
+     "fresh_qualified": 1
     },
     "independent": {
-     "arms": 1,
+     "arms": 2,
      "fresh_qualified": 0
     },
     "shared": {
-     "arms": 1,
-     "fresh_qualified": 0
+     "arms": 2,
+     "fresh_qualified": 1
     }
    }
   },

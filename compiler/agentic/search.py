@@ -1,4 +1,4 @@
-"""Budgeted native tool-calling search over cold agent sessions.
+"""Budgeted native tool-calling search over private agent sessions.
 
 The controller owns every authoritative record: the conversation sent to the
 model, the candidate archive, the ranking and the budget ledger. The model only
@@ -710,7 +710,7 @@ class _Agent:
         self.seen = 0
         self.busy = False
         self.summary: dict | None = None
-        kickoff = (f'Cold start of worker {worker}. Act only through the native tools; text is never '
+        kickoff = (f'Start of worker {worker}. Act only through the native tools; text is never '
                    f'parsed as an action. {run.budget_text()}; every tool result reports what remains. '
                    'The controller verifies and ranks candidates. Reply without a tool call to end '
                    'your trajectory.')
@@ -974,7 +974,9 @@ class _Agent:
             failure, result = f'internal tool error: non-dict result {type(result).__name__}', None
         visible = None if result is None else {k: v for k, v in result.items() if k != 'private'}
         entry = None
-        if visible is not None and isinstance(visible.get('candidate'), dict):
+        # Profiling or resubmitting the common parent isn't an agent discovery.
+        if (visible is not None and isinstance(visible.get('candidate'), dict)
+                and visible['candidate'].get('id') != 'spada'):
             entry = run.archive.add(worker=self.worker, trajectory=trajectory, args=args,
                                     candidate=visible['candidate'], elapsed=ledger.elapsed())
             if entry:
@@ -1084,7 +1086,7 @@ async def search(*, strategy: str, workers: int, directory: Path, system: str, t
     """Run one search strategy under aggregate budgets and return its ranked outcome.
 
     `session_factory(worker, reserve_launch, shared)` returns a synchronous
-    `(tool_name, args) -> dict` callable for one cold session. Its tools must call
+    `(tool_name, args) -> dict` callable for one session. Its tools must call
     `reserve_launch()` before every simulator launch; it raises BudgetExhausted.
     On the deadline, an error or cancellation, processes spawned by tools during the search
     are killed (`reap`) and tool threads get `grace` seconds to record their outcome.

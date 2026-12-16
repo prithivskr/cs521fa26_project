@@ -38,7 +38,30 @@ MAX_DIAGNOSTIC = 2000
 _ENVIRONMENT = {'PATH', 'LD_LIBRARY_PATH', 'ROCQPATH', 'COQPATH', 'OCAMLPATH',
                 'CAML_LD_LIBRARY_PATH', 'ROCQLIB', 'ROCQCORELIB', 'COQLIB', 'OCAMLLIB',
                 'LOCALE_ARCHIVE'}
-_EXPORT = re.compile(r'^\s*= "((?:[^"\n]|"")*)"\s*\n\s*: string\s*$', re.M)
+_EXPORT = re.compile(r'^\s*=\s*"((?:[^"\n]|"")*)"(?:%pstring)?\s*:\s*(?:PrimString\.)?string\s*$', re.M)
+# VM readback of a Gallina string expands every byte into an ascii constructor
+# and eight booleans. Pack the exact export *inside* the VM before printing.
+# Newest chunk first; merging equal lengths keeps concatenation balanced.
+_PACK_EXPORT = '''From Corelib Require Import PrimInt63 PrimString.
+From Stdlib Require Uint63Axioms.
+Module WorkspaceOutput.
+Fixpoint push (chunk : PrimString.string) (stack : list PrimString.string) :=
+  match stack with
+  | [] => [chunk]
+  | prev :: rest =>
+      if PrimInt63.eqb (PrimString.length prev) (PrimString.length chunk)
+      then push (PrimString.cat prev chunk) rest
+      else chunk :: stack
+  end.
+Fixpoint pack (s : String.string) (stack : list PrimString.string) :=
+  match s with
+  | String.EmptyString =>
+      List.fold_left (fun acc chunk => PrimString.cat chunk acc) stack ""%pstring
+  | String.String c rest =>
+      let byte := Uint63Axioms.of_Z (Z.of_N (Ascii.N_of_ascii c)) in
+      pack rest (push (PrimString.make 1%uint63 byte) stack)
+  end.
+End WorkspaceOutput.'''
 _LOCATION = re.compile(r'^File "[^"\n]*", line (\d+), characters \d+-\d+:\s*$', re.M)
 _PATH = re.compile(r'(?<![\w)\]])/(?:[\w.+@-]+/)+[\w.+@-]*')
 # Applies resource limits (clamped to inherited hard limits) and execs Rocq.
@@ -212,7 +235,8 @@ class Workspace:
         first = len(lines) + 1
         lines += [definitions[name].rocq for name in order]
         if root is not None:
-            lines.append(f'Eval vm_compute in SpatialCSL.SpadaIR.Spada.export {root}.')
+            lines.append(_PACK_EXPORT)
+            lines.append(f'Eval vm_compute in WorkspaceOutput.pack (SpatialCSL.SpadaIR.Spada.export {root}) [].')
         source = '\n'.join(lines) + '\n'
         key = hashlib.sha256(f'{self._lib_digest}\n{source}'.encode()).hexdigest()
         cached = self.path / 'cache' / f'{key}.json'
@@ -248,8 +272,7 @@ class Workspace:
             raise RuntimeError('rocq is not on PATH')
         env = {key: value for key, value in os.environ.items() if key in _ENVIRONMENT}
         env.update(HOME=str(attempt), TMPDIR=str(attempt), LC_ALL='C')
-        # Order matches _LIMITS. The large stack is needed because reading back and
-        # printing a long export string recurses once per character.
+        # Order matches _LIMITS.
         limits = (self.memory_bytes, self.output_bytes, int(self.timeout) + 5, 0,
                   min(1 << 30, self.memory_bytes // 2))
         command = [sys.executable, '-I', '-S', '-B', '-c', _CONFINE, *map(str, limits),

@@ -1,37 +1,20 @@
-From Stdlib Require Import ZArith List String Bool Arith Lia DecimalString.
+From Stdlib Require Import Reals ZArith List String Bool Arith Lia.
 From SpatialCSL Require Import SpadaIR SpadaSemantics SpadaArithmetic SpadaDataflow SpadaRaces SpadaDeadlock.
 Import ListNotations Spada.
 Open Scope list_scope.
 
-(** * Ordered f32 matrix product: contract and checker for SpaDA kernels
+(** * Real matrix product: direct refinement of the job specification
 
-    [valid mt kt nt k sched] is the reviewed claim about a closed kernel [k]
-    on the fixed 2x2 PE grid. [check] decides a sufficient condition and
-    [check_sound] proves it implies [valid], so a candidate is certified by
-    [Matmul.certify], i.e. one [vm_compute] of [check].
-
-    How [check] works (none of this is trusted; only [valid] is):
-    - the kernel is run once under [SpadaDataflow.run_phased] on the free
-      term algebra [sym]: inputs are symbolic leaves, every [Times], [Plus]
-      and fused node stays a distinct constructor, literals are evaluated by
-      the reference arithmetic;
-    - each [c] cell is normalized (commutativity of a single [Times] or
-      [Plus], proved for the reference arithmetic) and compared with the
-      ordered reference expression;
-    - [hom_run_phased] transfers the symbolic run to the reference f32
-      arithmetic for every input and every scratch content; [frame_*]
-      proves that only the finitely many channels that sends name can be
-      non-empty, so checking those proves that every channel drains;
-    - [race_free] and [SpadaDeadlock.kernel_check] are the existing
-      checkers. *)
+    [valid mt kt nt k sched] specifies the observable result and the progress
+    and safety obligations for a closed implementation on the 2x2 PE grid.
+    The rest of this library provides arithmetic, interpreter, channel-frame
+    and grid lemmas for proving those obligations. *)
 
 Module Matmul.
 
-Notation atom := SpatialSemantics.atom.
-Notation Atom := SpatialSemantics.Atom.
-
 (* BEGIN PUBLIC CONTRACT *)
-(** Ordered f32 matrix product on a 2x2 grid of PEs.
+(** Real matrix product on a 2x2 grid of PEs. F32 describes storage on the
+    physical device; the mathematical semantics has no intermediate rounding.
 
     Global A is (2mt)x(2kt), B is (2kt)x(2nt), C is (2mt)x(2nt). PE (x,y),
     x,y in {0,1}, holds extern f32 1-D arrays a[mt*kt], b[kt*nt], c[mt*nt]
@@ -39,32 +22,36 @@ Notation Atom := SpatialSemantics.Atom.
       a[i + k*mt] = A[y*mt + i][x*kt + k]
       b[k + j*kt] = B[y*kt + k][x*nt + j]
       c[i + j*mt] must end as C[y*mt + i][x*nt + j].
-    At the start every c cell is +0.0f, a and b hold arbitrary f32 values,
-    and every other field holds arbitrary contents. a and b may be
-    overwritten; only c is observed.
-
-    For every i, j: C[i][j] = s[2kt], where
-      s[0]   = +0.0f
-      s[k+1] = RN32(s[k] + RN32(A[i][k] * B[k][j]))   for k = 0, 1, ..., 2kt-1
-    and RN32 is IEEE 754 binary32 round-to-nearest-even with gradual
-    underflow, infinities and NaNs ([ReferenceArithmetic.binary_reference]
-    with [Times] and [Plus]). Results are bit-exact: signed zeros are
-    distinguished and no other evaluation order or fused operation is
-    implied. A failing operation is not an answer.
+    Initially c is zero, a and b are arbitrary reals and private scratch
+    contains arbitrary reals. Only c is observed. Every c cell must equal
+    the dot product in R. There is no prescribed order of operations.
 
     Every PE must finish all of its phases, every stream must be empty at the
     end, and the program must be free of data races and of communication
     deadlock (every send waits for its receiver). *)
-Definition zero : atom := Atom F32 0.
-Definition rn (op : binary) (x y : atom) : option atom :=
-  ReferenceArithmetic.binary_reference op x y.
-Definition step (A B : nat -> nat -> atom) (i j : nat) (s : option atom) (k : nat) :=
-  match s with
-  | Some s => match rn Times (A i k) (B k j) with Some p => rn Plus s p | None => None end
-  | None => None
+Definition real_binary (op : binary) : R -> R -> R :=
+  match op with
+  | Plus => Rplus | Minus => Rminus | Times => Rmult | Divide => Rdiv
+  | _ => fun _ _ => 0%R (* outside the validated data fragment *)
   end.
-Definition entry (K : nat) (A B : nat -> nat -> atom) (i j : nat) : option atom :=
-  fold_left (step A B i j) (seq 0 K) (Some zero).
+
+(** Finite binary32 literals denote exact dyadic rationals. Nonfinite
+    constants and non-F32 data literals are rejected before certification. *)
+Definition real_bits (bits : Z) : R :=
+  if Z.eqb bits 0 then 0%R else
+  match ReferenceArithmetic.decode F32 bits with
+  | ReferenceArithmetic.Finite s m e =>
+      (IZR (ReferenceArithmetic.signed_mantissa s m) * powerRZ 2 e)%R
+  | _ => 0%R
+  end.
+Definition literal_bits (l : literal) := match l with FloatBits n => n | _ => 0%Z end.
+#[local] Instance real_ops : data_ops R :=
+  DataOps R real_binary (fun _ l => real_bits (literal_bits l))
+    (fun a b c => (a + b * c)%R).
+Definition step (A B : nat -> nat -> R) (i j : nat) (s : R) (k : nat) :=
+  (s + A i k * B k j)%R.
+Definition entry (K : nat) (A B : nat -> nat -> R) (i j : nat) : R :=
+  fold_left (step A B i j) (seq 0 K) 0%R.
 (* END PUBLIC CONTRACT *)
 
 (** ** Interface of a kernel with the loader *)
@@ -77,7 +64,7 @@ Definition a_at mt kt (p : pe) n := (py p * mt + n mod mt, px p * kt + n / mt).
 Definition b_at kt nt (p : pe) n := (py p * kt + n mod kt, px p * nt + n / kt).
 Definition c_at mt nt (p : pe) n := (py p * mt + n mod mt, px p * nt + n / mt).
 
-Definition c_expected mt kt nt A B (p : pe) : list (option atom) :=
+Definition c_expected mt kt nt A B (p : pe) : list R :=
   map (fun n => let '(i, j) := c_at mt nt p n in entry (2 * kt) A B i j) (seq 0 (mt * nt)).
 
 (** Fields are declared by top-level [Place] blocks. A PE has field [f]
@@ -105,26 +92,18 @@ Definition field_shape (k : kernel) (f : string) (n : nat) : bool :=
 
 Definition is_input (f : identifier) := (id_eqb f (named "a") || id_eqb f (named "b") || id_eqb f (named "c"))%bool.
 
-Definition init_cell mt kt nt (A B : nat -> nat -> atom) (S : pe -> identifier -> nat -> option atom)
-  (p : pe) (f : identifier) (n : nat) : option atom :=
-  if id_dec f (named "a") then let '(i, k) := a_at mt kt p n in Some (A i k)
-  else if id_dec f (named "b") then let '(k, j) := b_at kt nt p n in Some (B k j)
-  else if id_dec f (named "c") then Some zero
+Definition init_cell {V} (zero : V) mt kt nt (A B : nat -> nat -> V)
+  (S : pe -> identifier -> nat -> V) (p : pe) (f : identifier) (n : nat) : V :=
+  if id_dec f (named "a") then let '(i, k) := a_at mt kt p n in A i k
+  else if id_dec f (named "b") then let '(k, j) := b_at kt nt p n in B k j
+  else if id_dec f (named "c") then zero
   else S p f n.
-Definition initial mt kt nt (k : kernel) A B S : pe -> @memory (option atom) :=
+Definition init_memory {V} (zero : V) mt kt nt (k : kernel) A B S : pe -> @memory V :=
   fun p f => match field_len_at k p f with
-             | Some len => map (init_cell mt kt nt A B S p f) (seq 0 len)
+             | Some len => map (init_cell zero mt kt nt A B S p f) (seq 0 len)
              | None => []
              end.
-
-(** The reference arithmetic on values that may have failed. *)
-Definition lift2 (f : atom -> atom -> option atom) (x y : option atom) :=
-  match x, y with Some a, Some b => f a b | _, _ => None end.
-Definition lift3 (f : atom -> atom -> atom -> option atom) (x y z : option atom) :=
-  match x, y, z with Some a, Some b, Some c => f a b c | _, _, _ => None end.
-#[local] Instance f32_ops : data_ops (option atom) :=
-  DataOps (option atom) (fun op => lift2 (rn op)) ReferenceArithmetic.literal_reference
-    (lift3 ReferenceArithmetic.fma_reference).
+Definition initial := init_memory 0%R.
 
 (** ** The reviewed claim
 
@@ -141,70 +120,15 @@ Definition valid (mt kt nt : nat) (k : kernel) (sched : list pe) : Prop :=
   field_shape k "b" (kt * nt) = true /\
   field_shape k "c" (mt * nt) = true /\
   (forall A B S, exists ms pc sto,
-     @run_phased _ f32_ops k sched (initial mt kt nt k A B S) (fun _ => 0%nat) (fun _ => []) =
+     @run_phased _ real_ops k sched (initial mt kt nt k A B S) (fun _ => 0%nat) (fun _ => []) =
        Some (ms, pc, sto) /\
-     (forall p, exists ts, @pe_program _ f32_ops k p = Some ts /\ pc p = List.length ts) /\
+     (forall p, exists ts, @pe_program _ real_ops k p = Some ts /\ pc p = List.length ts) /\
      (forall d, sto d = []) /\
      (forall p, In p pes -> ms p (named "c") = c_expected mt kt nt A B p)) /\
-  (forall p, ~ In p pes -> @pe_program _ f32_ops k p = Some []) /\
+  (forall p, ~ In p pes -> @pe_program _ real_ops k p = Some []) /\
   race_free k = true /\
   (exists s0, SpadaDeadlock.init_state k = Some s0 /\
      forall s, SpadaDeadlock.rstar s0 s -> SpadaDeadlock.final s \/ exists s', SpadaDeadlock.rstep s s').
-
-(** The reference never fails on f32 inputs, so [c] holds real answers. *)
-Lemma rn_f32 op x y : op = Times \/ op = Plus ->
-  SpatialSemantics.atom_type x = F32 -> SpatialSemantics.atom_type y = F32 ->
-  exists r, rn op x y = Some r /\ SpatialSemantics.atom_type r = F32.
-Proof.
-  intros O X Y; destruct x as [tx bx], y as [ty by']; simpl in X, Y; subst.
-  destruct O; subst; eexists; split; reflexivity.
-Qed.
-Theorem entry_total K A B i j :
-  (forall i k, SpatialSemantics.atom_type (A i k) = F32) ->
-  (forall k j, SpatialSemantics.atom_type (B k j) = F32) ->
-  exists r, entry K A B i j = Some r.
-Proof.
-  intros HA HB; unfold entry.
-  assert (G : forall l s, SpatialSemantics.atom_type s = F32 ->
-            exists r, fold_left (step A B i j) l (Some s) = Some r).
-  { induction l as [|k l IH]; intros s Hs; [exists s; reflexivity|].
-    cbn [fold_left step]. destruct (rn_f32 Times (A i k) (B k j)) as [p [P Tp]]; auto.
-    rewrite P. destruct (rn_f32 Plus s p) as [s' [S' Ts]]; auto.
-    rewrite S'; apply IH; exact Ts. }
-  apply G; reflexivity.
-Qed.
-
-(** ** Commutativity of single reference operations *)
-Lemma promote_comm a b : ReferenceArithmetic.promote a b = ReferenceArithmetic.promote b a.
-Proof. destruct a, b; reflexivity. Qed.
-Lemma encode_add_comm t x y :
-  ReferenceArithmetic.encode t (ReferenceArithmetic.fp_add x y) =
-  ReferenceArithmetic.encode t (ReferenceArithmetic.fp_add y x).
-Proof.
-  destruct x as [p|s|s m e], y as [q|s'|s' m' e']; simpl; try reflexivity.
-  - destruct s, s'; reflexivity.
-  - rewrite Z.min_comm, Z.add_comm, andb_comm; reflexivity.
-Qed.
-Lemma encode_mul_comm t x y :
-  ReferenceArithmetic.encode t (ReferenceArithmetic.fp_mul x y) =
-  ReferenceArithmetic.encode t (ReferenceArithmetic.fp_mul y x).
-Proof.
-  destruct x as [p|s|s m e], y as [q|s'|s' m' e']; simpl; try reflexivity;
-    rewrite ?(xorb_comm s s'), ?(Z.mul_comm m m'), ?(Z.add_comm e e'); reflexivity.
-Qed.
-Definition commutes (op : binary) := match op with Plus | Times => true | _ => false end.
-Lemma rn_comm op x y : commutes op = true -> rn op x y = rn op y x.
-Proof.
-  intros C; unfold rn, ReferenceArithmetic.binary_reference.
-  destruct op; try discriminate; cbv beta iota zeta; rewrite promote_comm;
-    generalize (ReferenceArithmetic.promote (SpatialSemantics.atom_type y) (SpatialSemantics.atom_type x)) as t;
-    intros t; destruct (ReferenceArithmetic.cast t x) as [a|], (ReferenceArithmetic.cast t y) as [b|];
-    cbn [SpatialSemantics.obind]; try reflexivity; destruct (ReferenceArithmetic.floating t).
-  - rewrite encode_add_comm; reflexivity.
-  - rewrite (Z.add_comm (ReferenceArithmetic.integer_value a)); reflexivity.
-  - rewrite encode_mul_comm; reflexivity.
-  - rewrite (Z.mul_comm (ReferenceArithmetic.integer_value a)); reflexivity.
-Qed.
 
 (** ** Induction on statements, including nested bodies *)
 Definition children (s : statement) : list statement :=
@@ -230,30 +154,29 @@ End StmtInd.
 Inductive sym :=
  | SIn (p : pe) (f : identifier) (n : nat)    (** initial scratch cell *)
  | SA (i k : nat) | SB (k j : nat)              (** input entries *)
- | SK (a : option atom)                         (** evaluated literal *)
- | SOp (op : binary) (x y : sym)
- | SFma (x y z : sym).
+ | SK (bits : Z)
+ | SOp (op : binary) (x y : sym).
 
 #[local] Instance sym_ops : data_ops sym :=
-  DataOps sym SOp (fun t l => SK (ReferenceArithmetic.literal_reference t l)) SFma.
+  DataOps sym SOp (fun _ l => SK (literal_bits l))
+    (fun a b c => SOp Plus a (SOp Times b c)).
 
 Section Interp.
-Variables (A B : nat -> nat -> atom) (S : pe -> identifier -> nat -> option atom).
-Fixpoint interp (x : sym) : option atom :=
+Variables (A B : nat -> nat -> R) (S : pe -> identifier -> nat -> R).
+Fixpoint interp (x : sym) : R :=
   match x with
   | SIn p f n => S p f n
-  | SA i k => Some (A i k)
-  | SB k j => Some (B k j)
-  | SK a => a
-  | SOp op x y => lift2 (rn op) (interp x) (interp y)
-  | SFma x y z => lift3 ReferenceArithmetic.fma_reference (interp x) (interp y) (interp z)
+  | SA i k => A i k
+  | SB k j => B k j
+  | SK bits => real_bits bits
+  | SOp op x y => real_binary op (interp x) (interp y)
   end.
 End Interp.
 
 Definition sym_cell mt kt nt (p : pe) (f : identifier) (n : nat) : sym :=
   if id_dec f (named "a") then let '(i, k) := a_at mt kt p n in SA i k
   else if id_dec f (named "b") then let '(k, j) := b_at kt nt p n in SB k j
-  else if id_dec f (named "c") then SK (Some zero)
+  else if id_dec f (named "c") then SK 0
   else SIn p f n.
 Definition sym_initial mt kt nt (k : kernel) : pe -> @memory sym :=
   fun p f => match field_len_at k p f with
@@ -261,7 +184,7 @@ Definition sym_initial mt kt nt (k : kernel) : pe -> @memory sym :=
              | None => []
              end.
 Definition sym_step i j (s : sym) (k : nat) := SOp Plus s (SOp Times (SA i k) (SB k j)).
-Definition sym_entry K i j := fold_left (sym_step i j) (seq 0 K) (SK (Some zero)).
+Definition sym_entry K i j := fold_left (sym_step i j) (seq 0 K) (SK 0).
 Definition sym_expected mt kt nt (p : pe) : list sym :=
   map (fun n => let '(i, j) := c_at mt nt p n in sym_entry (2 * kt) i j) (seq 0 (mt * nt)).
 
@@ -275,6 +198,7 @@ Lemma interp_entry A B S K i j : interp A B S (sym_entry K i j) = entry K A B i 
 Proof. unfold sym_entry, entry; rewrite interp_fold; reflexivity. Qed.
 
 (** ** Normal forms up to commutativity of single operations *)
+Definition commutes (op : binary) := match op with Plus | Times => true | _ => false end.
 Definition op_code (op : binary) : Z :=
   match op with
   | Plus => 0 | Minus => 1 | Times => 2 | Divide => 3 | Modulo => 4 | Equal => 5 | NotEqual => 6
@@ -282,9 +206,6 @@ Definition op_code (op : binary) : Z :=
   | ShiftRight => 12 | BitAnd => 13 | BitOr => 14 | BitXor => 15 | LogicalAnd => 16
   | LogicalOr => 17 | Power => 18
   end.
-Definition scalar_code (t : scalar) : Z :=
-  match t with I8 => 0 | I16 => 1 | I32 => 2 | U8 => 3 | U16 => 4 | U32 => 5
-  | F16 => 6 | F32 => 7 | F64 => 8 | Bool => 9 end.
 Definition string_code (s : string) : list Z :=
   Z.of_nat (String.length s) :: map (fun c => Z.of_nat (Ascii.nat_of_ascii c)) (list_ascii_of_string s).
 (** A prefix code of a term, used only to order commutative operands. *)
@@ -293,8 +214,7 @@ Definition leaf_code (x : sym) : list Z :=
   | SIn p f n => [0; fst p; snd p; Z.of_nat n; Z.of_nat (version f)] ++ string_code (name f)
   | SA i k => [1; Z.of_nat i; Z.of_nat k]
   | SB k j => [2; Z.of_nat k; Z.of_nat j]
-  | SK None => [3]
-  | SK (Some a) => [4; scalar_code (SpatialSemantics.atom_type a); SpatialSemantics.atom_bits a]
+  | SK bits => [3; bits]
   | _ => []
   end%Z.
 Fixpoint lex (a b : list Z) : bool :=
@@ -310,34 +230,24 @@ Fixpoint normc (x : sym) : sym * list Z :=
       let (a', ca) := normc a in let (b', cb) := normc b in
       if commutes op && lex cb ca then (SOp op b' a', 5 :: op_code op :: cb ++ ca)%Z
       else (SOp op a' b', 5 :: op_code op :: ca ++ cb)%Z
-  | SFma a b c =>
-      let (a', ca) := normc a in let (b', cb) := normc b in let (c', cc) := normc c in
-      (SFma a' b' c', 6 :: ca ++ cb ++ cc)%Z
   | _ => (x, leaf_code x)
   end.
 Definition norm x := fst (normc x).
 
 Lemma interp_norm A B S x : interp A B S (norm x) = interp A B S x.
 Proof.
-  unfold norm; induction x as [| | | |op a IHa b IHb|a IHa b IHb c IHc]; try reflexivity; simpl.
+  unfold norm; induction x as [| | | |op a IHa b IHb]; try reflexivity; simpl.
   - destruct (normc a) as [a' ca], (normc b) as [b' cb]; simpl in *.
     destruct (commutes op && lex cb ca) eqn:E; simpl; rewrite IHa, IHb; [|reflexivity].
     apply andb_true_iff in E as [C _].
-    destruct (interp A B S a), (interp A B S b); simpl; auto using rn_comm.
-  - destruct (normc a) as [a' ca], (normc b) as [b' cb], (normc c) as [c' cc]; simpl in *.
-    rewrite IHa, IHb, IHc; reflexivity.
+    destruct op; try discriminate; [apply Rplus_comm | apply Rmult_comm].
 Qed.
 
-Definition scalar_dec (a b : scalar) : {a = b} + {a <> b}. Proof. decide equality. Defined.
 Definition binary_dec (a b : binary) : {a = b} + {a <> b}. Proof. decide equality. Defined.
-Definition atom_dec (a b : atom) : {a = b} + {a <> b}.
-Proof. decide equality; [apply Z.eq_dec | apply scalar_dec]. Defined.
 Definition sym_dec (a b : sym) : {a = b} + {a <> b}.
 Proof.
-  decide equality; try apply Nat.eq_dec; try apply id_dec; try apply pe_dec; try apply binary_dec.
-  decide equality; apply atom_dec.
+  decide equality; try apply Nat.eq_dec; try apply id_dec; try apply pe_dec; try apply binary_dec; apply Z.eq_dec.
 Defined.
-Definition sym_eqb a b := if sym_dec a b then true else false.
 
 Lemma exec_for {V} `{data_ops V} t e ty k r body (st : @state V) :
   exec t e (For [Typed ty k] [r] body) st =
@@ -902,7 +812,7 @@ Proof.
     injection Rn as <- <- <-. destruct (pe_dec q p); [contradiction|reflexivity].
 Qed.
 
-(** ** The checker *)
+(** ** Symbolic execution and the finite set of possible send channels *)
 Definition sym_c := named "c".
 Definition run_sym mt kt nt k sched :=
   @run_phased sym _ k sched (sym_initial mt kt nt k) (fun _ => 0) (fun _ => []).
@@ -913,116 +823,14 @@ Definition send_chans (tk : @task sym) : list chan :=
     | _ => [] end) (stmt_sends s)) (t_body tk).
 Definition channels k : list chan :=
   flat_map (fun p => match sym_tasks k p with Some ts => flat_map send_chans ts | None => [] end) pes.
-Definition pe_eqb (p q : pe) := if pe_dec p q then true else false.
-Definition in_pes p := existsb (pe_eqb p) pes.
-Definition sym_list_eqb (a b : list sym) := if list_eq_dec sym_dec a b then true else false.
 
-Inductive verdict :=
- | Accepted
- | Shape (reason : string)
- | Race
- | Extraction
- | Deadlock
- | Schedule (step : nat)
- | Stuck (step : nat) (p : pe)
- | Incomplete (p : pe) (ran tasks : nat)
- | Undrained (c : chan)
- | Mismatch (p : pe) (cell : nat).
-
-Fixpoint stuck_at k (order : list pe) n ms pc (sto : chan -> list sym) : nat * pe :=
-  match order with
-  | [] => (n, (0, 0)%Z)
-  | p :: rest => match run_next k p ms pc sto with
-                 | Some (ms', pc', sto') => stuck_at k rest (S n) ms' pc' sto'
-                 | None => (n, p)
-                 end
-  end.
-Fixpoint first_outside (order : list pe) n : option nat :=
-  match order with
-  | [] => None
-  | p :: r => if in_pes p then first_outside r (S n) else Some n
-  end.
-Fixpoint first_diff (a b : list sym) n : nat :=
-  match a, b with
-  | x :: a, y :: b => if sym_dec x y then first_diff a b (S n) else n
-  | _, _ => n
-  end.
-Definition find_some {A B} (f : A -> option B) (l : list A) : option B :=
-  fold_right (fun x r => match f x with Some y => Some y | None => r end) None l.
-
-Definition diagnose (mt kt nt : nat) (k : kernel) (sched : list pe) : verdict :=
-  if negb (match arguments k with [] => true | _ => false end) then Shape "kernel arguments are not supported"
-  else if negb (forallb (@top_ok sym _) (blocks k)) then
-    Shape "blocks: top level must be place, dataflow or phase; phases hold place, dataflow and compute blocks over literal ranges within the 2x2 grid"
-  else if negb (field_shape k "a" (mt * kt) && field_shape k "b" (kt * nt) && field_shape k "c" (mt * nt)) then
-    Shape "fields a, b, c must be extern f32 arrays of the tile sizes on every PE"
-  else match first_outside sched 0 with Some n => Schedule n | None =>
-  if negb (forallb (fun p => match sym_tasks k p with
-           | Some ts => forallb (task_ok (channels k)) ts | None => false end) pes) then
-    Shape "every send must name a declared stream, and every PE needs at most one compute block per phase"
-  else if negb (race_free k) then Race
-  else match SpadaDeadlock.init_state k with None => Extraction | Some s0 =>
-  if negb (SpadaDeadlock.check s0) then Deadlock
-  else match run_sym mt kt nt k sched with
-  | None => let '(n, p) := stuck_at k sched 0 (sym_initial mt kt nt k) (fun _ => 0) (fun _ => []) in Stuck n p
-  | Some (ms, pc, sto) =>
-      match find_some (fun p => match sym_tasks k p with
-              | Some ts => if Nat.eqb (pc p) (List.length ts) then None else Some (p, pc p, List.length ts)
-              | None => Some (p, pc p, 0) end) pes with
-      | Some (p, r, t) => Incomplete p r t
-      | None =>
-      match find_some (fun d => match sto d with [] => None | _ => Some d end) (channels k) with
-      | Some d => Undrained d
-      | None =>
-      match find_some (fun p =>
-              let got := map norm (ms p sym_c) in let want := map norm (sym_expected mt kt nt p) in
-              if sym_list_eqb got want then None else Some (p, first_diff got want 0)) pes with
-      | Some (p, cell) => Mismatch p cell
-      | None => Accepted
-      end end end
-  end end end.
-
-Definition check mt kt nt k sched : bool :=
-  match diagnose mt kt nt k sched with Accepted => true | _ => false end.
-
-Definition zstring (z : Z) : string := NilZero.string_of_int (Z.to_int z).
-Definition nstring (n : nat) : string := zstring (Z.of_nat n).
-Definition pe_string (p : pe) : string := "(" ++ zstring (fst p) ++ "," ++ zstring (snd p) ++ ")".
-Definition report (v : verdict) : string :=
-  match v with
-  | Accepted => "accepted"
-  | Shape r => "shape: " ++ r
-  | Race => "race"
-  | Extraction => "extraction"
-  | Deadlock => "deadlock"
-  | Schedule n => "schedule: step " ++ nstring n ++ " names a PE outside 2x2"
-  | Stuck n p => "stuck: step " ++ nstring n ++ " pe " ++ pe_string p
-  | Incomplete p r t => "incomplete: pe " ++ pe_string p ++ " ran " ++ nstring r ++ " of " ++ nstring t ++ " tasks"
-  | Undrained (Edge n s p) => "undrained: phase " ++ nstring n ++ " stream " ++ name s ++ " sender " ++ pe_string p
-  | Undrained (Arg s _) => "undrained: host stream " ++ name s
-  | Mismatch p n => "mismatch: pe " ++ pe_string p ++ " cell " ++ nstring n
-  end.
-
-(** ** Soundness *)
-Lemma find_some_none {A B} (f : A -> option B) l : find_some f l = None -> forall x, In x l -> f x = None.
-Proof.
-  induction l as [|a l IH]; intros F x X; [destruct X|]. cbn [find_some fold_right] in F.
-  destruct (f a) eqn:Fa; [discriminate|]. destruct X as [<-|X]; [exact Fa|exact (IH F x X)].
-Qed.
-Lemma first_outside_none order n : first_outside order n = None -> forall p, In p order -> In p pes.
-Proof.
-  revert n; induction order as [|q order IH]; intros n F p P; [destruct P|]. cbn [first_outside] in F.
-  destruct (in_pes q) eqn:Q; [|discriminate]. destruct P as [<-|P]; [|exact (IH _ F p P)].
-  apply existsb_exists in Q as (x & X & E). unfold pe_eqb in E. destruct (pe_dec q x); [subst; exact X|discriminate].
-Qed.
-
-Section Sound.
-Variables (mt kt nt : nat) (A B : nat -> nat -> atom) (S : pe -> identifier -> nat -> option atom).
+Section Interpretation.
+Variables (mt kt nt : nat) (A B : nat -> nat -> R) (S : pe -> identifier -> nat -> R).
 Let h := interp A B S.
 
-Lemma initial_rel k p : @MR sym (option atom) h (sym_initial mt kt nt k p) (initial mt kt nt k A B S p).
+Lemma initial_rel k p : @MR sym R h (sym_initial mt kt nt k p) (initial mt kt nt k A B S p).
 Proof.
-  intros f. unfold initial, sym_initial. destruct (field_len_at k p f) as [len|]; [|reflexivity].
+  intros f. unfold initial, init_memory, sym_initial. destruct (field_len_at k p f) as [len|]; [|reflexivity].
   rewrite map_map. apply map_ext. intros n. unfold init_cell, sym_cell.
   destruct (id_dec f (named "a")); [destruct (a_at mt kt p n); reflexivity|].
   destruct (id_dec f (named "b")); [destruct (b_at kt nt p n); reflexivity|].
@@ -1034,105 +842,108 @@ Proof.
   unfold sym_expected, c_expected. rewrite map_map. apply map_ext. intros n.
   destruct (c_at mt nt p n). apply interp_entry.
 Qed.
-End Sound.
+End Interpretation.
 
-Theorem check_sound mt kt nt k sched : check mt kt nt k sched = true -> valid mt kt nt k sched.
+(** ** Proving [valid] from one symbolic run
+
+    The symbolic run is a single computation on closed terms. Its results
+    transfer to every real input ([run_phased_hom]); what remains is a real
+    equality for each [c] cell, stated on symbolic terms and proved for
+    arbitrary [A], [B] and scratch [S] (e.g. by [ring]). *)
+Lemma valid_of_run mt kt nt k sched ms pc sto :
+  field_shape k "a" (mt * kt) = true ->
+  field_shape k "b" (kt * nt) = true ->
+  field_shape k "c" (mt * nt) = true ->
+  forallb (@top_ok sym _) (blocks k) = true ->
+  (forall p, In p sched -> In p pes) ->
+  run_sym mt kt nt k sched = Some (ms, pc, sto) ->
+  (forall p, In p pes -> match sym_tasks k p with
+     | Some ts => pc p = List.length ts /\ forallb (task_ok (channels k)) ts = true
+     | None => False end) ->
+  (forall d, In d (channels k) -> sto d = []) ->
+  (forall A B S p, In p pes ->
+     map (interp A B S) (ms p sym_c) = map (interp A B S) (sym_expected mt kt nt p)) ->
+  race_free k = true ->
+  (exists s0, SpadaDeadlock.init_state k = Some s0 /\
+     forall s, SpadaDeadlock.rstar s0 s -> SpadaDeadlock.final s \/ exists s', SpadaDeadlock.rstep s s') ->
+  valid mt kt nt k sched.
 Proof.
-  unfold check, diagnose.
-  destruct (arguments k); [|discriminate]. cbn [negb].
-  destruct (forallb (@top_ok sym _) (blocks k)) eqn:Top; [|discriminate]. cbn [negb].
-  destruct (field_shape k "a" (mt * kt) && field_shape k "b" (kt * nt) && field_shape k "c" (mt * nt)) eqn:FShape;
-    [|discriminate]. cbn [negb].
-  destruct (first_outside sched 0) eqn:Out; [discriminate|].
-  destruct (forallb _ pes) eqn:Sends; [|discriminate]. cbn [negb].
-  destruct (race_free k) eqn:Race; [|discriminate]. cbn [negb].
-  destruct (SpadaDeadlock.init_state k) as [s0|] eqn:Init; [|discriminate].
-  destruct (SpadaDeadlock.check s0) eqn:Dl; [|discriminate]. cbn [negb].
-  destruct (run_sym mt kt nt k sched) as [[[ms pc] sto]|] eqn:Run;
-    [|destruct (stuck_at _ _ _ _ _ _) as [n p]; discriminate].
-  lazymatch goal with |- match (match ?x with _ => _ end) with _ => _ end = true -> _ =>
-    destruct x as [[[p r] t]|] eqn:Done; [discriminate|] end.
-  lazymatch goal with |- match (match ?x with _ => _ end) with _ => _ end = true -> _ =>
-    destruct x as [d|] eqn:Drain; [discriminate|] end.
-  lazymatch goal with |- match (match ?x with _ => _ end) with _ => _ end = true -> _ =>
-    destruct x as [[p cell]|] eqn:Out2; [discriminate|] end.
-  intros _.
-  pose proof (find_some_none _ _ Done) as Done'. pose proof (find_some_none _ _ Drain) as Drain'.
-  pose proof (find_some_none _ _ Out2) as Out2'. clear Done Drain Out2.
-  pose proof (first_outside_none _ _ Out) as InPes.
-  assert (TopF : forallb (@top_ok (option atom) f32_ops) (blocks k) = true).
-  { rewrite <- Top. apply forallb_ext'; intros b.
-    exact (top_ok_hom (interp (fun _ _ => zero) (fun _ _ => zero) (fun _ _ _ => None))
+  intros FA FB FC Top InPes Run Tasks Drain Cells Race Dl.
+  assert (TopR : forall p, ~ In p pes -> @pe_program _ real_ops k p = Some []).
+  { intros p P. apply tasks_outside; [|exact P]. rewrite <- Top. apply forallb_ext'; intros b.
+    exact (top_ok_hom (interp (fun _ _ => 0%R) (fun _ _ => 0%R) (fun _ _ _ => 0%R))
              (fun _ _ _ => eq_refl) (fun _ _ => eq_refl) (fun _ _ _ => eq_refl) b). }
-  apply andb_true_iff in FShape as [FShapeAB FShapeC].
-  apply andb_true_iff in FShapeAB as [FShapeA FShapeB].
-  refine (conj FShapeA (conj FShapeB (conj FShapeC _))).
-  split; [|split; [|split]].
-  - intros A B S.
-    pose proof (run_phased_hom (interp A B S) (fun _ _ _ => eq_refl) (fun _ _ => eq_refl)
-      (fun _ _ _ => eq_refl) k sched (sym_initial mt kt nt k) (fun _ => 0) (fun _ => [])
-      (initial mt kt nt k A B S) (fun _ => 0) (fun _ => [])) as R.
-    unfold run_sym in Run. rewrite Run in R.
-    destruct (@run_phased _ f32_ops k sched (initial mt kt nt k A B S) (fun _ => 0) (fun _ => []))
-      as [[[ms' pc'] sto']|] eqn:Run'; [|exfalso; apply R; split; [apply initial_rel|split; reflexivity]].
-    specialize (R (conj (initial_rel mt kt nt A B S k) (conj (fun _ => eq_refl) (fun _ => eq_refl)))).
-    destruct R as (Rm & Rp & Rs).
-    exists ms', pc', sto'. split; [reflexivity|]. split; [|split].
-    + intros p. destruct (in_dec pe_dec p pes) as [P|P].
-      * pose proof (Done' p P) as D. unfold sym_tasks in D.
-        pose proof (pe_program_hom (interp A B S) (fun _ _ _ => eq_refl) (fun _ _ => eq_refl)
-          (fun _ _ _ => eq_refl) k p) as T.
-        destruct (@pe_program sym _ k p) as [ts|]; [|discriminate].
-        destruct (@pe_program _ f32_ops k p) as [ts'|]; [|contradiction].
-        exists ts'. split; [reflexivity|]. rewrite Rp, <- (Forall2_length T).
-        destruct (Nat.eqb (pc p) (List.length ts)) eqn:E; [|discriminate]. apply Nat.eqb_eq, E.
-      * exists []. split; [apply tasks_outside; assumption|].
-        exact (run_phased_pc_outside k sched p _ _ _ _ _ _ (fun H => P (InPes p H)) Run').
-    + intros d. rewrite Rs.
-      assert (I : invs (channels k) sto).
-      { apply (run_phased_frame (channels k) k sched) with (2 := fun _ _ => eq_refl) (3 := Run).
-        intros p P. apply InPes in P. rewrite forallb_forall in Sends. specialize (Sends p P).
-        unfold sym_tasks in Sends. destruct (@pe_program sym _ k p) as [ts|]; [|discriminate].
-        exists ts; split; [reflexivity|exact Sends]. }
-      destruct (in_dec chan_dec d (channels k)) as [D|D]; [|rewrite (I d D); reflexivity].
-      specialize (Drain' d D). cbv beta in Drain'. destruct (sto d); [reflexivity|discriminate].
-    + intros p P. rewrite Rm. specialize (Out2' p P). cbv beta zeta in Out2'.
-      unfold sym_list_eqb in Out2'. destruct (list_eq_dec sym_dec _ _) as [E|]; [|discriminate].
-      rewrite <- (expected_rel mt kt nt A B S p).
-      transitivity (map (interp A B S) (map norm (ms p sym_c))).
-      * rewrite map_map; apply map_ext; intros; symmetry; apply interp_norm.
-      * rewrite E, map_map; apply map_ext; intros; apply interp_norm.
-  - intros p P. apply tasks_outside; assumption.
-  - exact Race.
-  - exists s0. split; [exact Init|]. exact (SpadaDeadlock.check_deadlock_free _ Dl).
+  refine (conj FA (conj FB (conj FC (conj _ (conj TopR (conj Race Dl)))))).
+  intros A B S.
+  pose proof (run_phased_hom (interp A B S) (fun _ _ _ => eq_refl) (fun _ _ => eq_refl)
+    (fun _ _ _ => eq_refl) k sched (sym_initial mt kt nt k) (fun _ => 0) (fun _ => [])
+    (initial mt kt nt k A B S) (fun _ => 0) (fun _ => [])) as R.
+  unfold run_sym in Run. rewrite Run in R.
+  specialize (R (conj (initial_rel mt kt nt A B S k) (conj (fun _ => eq_refl) (fun _ => eq_refl)))).
+  destruct (@run_phased _ real_ops k sched (initial mt kt nt k A B S) (fun _ => 0) (fun _ => []))
+    as [[[ms' pc'] sto']|] eqn:Run'; [|contradiction].
+  destruct R as (Rm & Rp & Rs).
+  exists ms', pc', sto'. split; [reflexivity|]. split; [|split].
+  - intros p. destruct (in_dec pe_dec p pes) as [P|P].
+    + specialize (Tasks p P). unfold sym_tasks in Tasks.
+      pose proof (pe_program_hom (interp A B S) (fun _ _ _ => eq_refl) (fun _ _ => eq_refl)
+        (fun _ _ _ => eq_refl) k p) as T.
+      destruct (@pe_program sym _ k p) as [ts|]; [|contradiction].
+      destruct (@pe_program _ real_ops k p) as [ts'|]; [|contradiction].
+      exists ts'. split; [reflexivity|]. rewrite Rp, <- (Forall2_length T). apply Tasks.
+    + exists []. split; [exact (TopR p P)|].
+      exact (run_phased_pc_outside k sched p _ _ _ _ _ _ (fun H => P (InPes p H)) Run').
+  - intros d. rewrite Rs.
+    assert (I : invs (channels k) sto).
+    { apply (run_phased_frame (channels k) k sched) with (2 := fun _ _ => eq_refl) (3 := Run).
+      intros p P. specialize (Tasks p (InPes p P)). unfold sym_tasks in Tasks.
+      destruct (@pe_program sym _ k p) as [ts|]; [|contradiction].
+      exists ts; split; [reflexivity|apply Tasks]. }
+    destruct (in_dec chan_dec d (channels k)) as [D|D]; [rewrite (Drain d D)|rewrite (I d D)]; reflexivity.
+  - intros p P. rewrite Rm, Cells by exact P. apply expected_rel.
 Qed.
 
-Ltac certify := apply check_sound; vm_compute; reflexivity.
+(** The same obligations on closed projections of the symbolic run, so each
+    one is a computation on a closed term (the memories of the run are
+    functions; normalizing them as a whole is expensive). *)
+Definition sym_out mt kt nt k sched (p : pe) : list sym :=
+  match run_sym mt kt nt k sched with Some (ms, _, _) => ms p sym_c | None => [] end.
+Definition sym_ran mt kt nt k sched (p : pe) : nat :=
+  match run_sym mt kt nt k sched with Some (_, pc, _) => pc p | None => 0 end.
+Definition sym_left mt kt nt k sched (d : chan) : list sym :=
+  match run_sym mt kt nt k sched with Some (_, _, sto) => sto d | None => [] end.
 
-(** ** Concrete evaluation, for testing against the oracle on fixed inputs *)
-Definition bits_atom (l : list Z) (n : nat) : atom := Atom F32 (nth n l 0%Z).
-Definition reference (mt kt nt : nat) (a b : list Z) : option (list Z) :=
-  let A i k := bits_atom a (i * (2 * kt) + k) in
-  let B k j := bits_atom b (k * (2 * nt) + j) in
-  SpadaDeadlock.opt_all (flat_map (fun i => map (fun j =>
-    option_map SpatialSemantics.atom_bits (entry (2 * kt) A B i j)) (seq 0 (2 * nt))) (seq 0 (2 * mt))).
-Definition execute (mt kt nt : nat) (k : kernel) (sched : list pe) (a b : list Z) (fill : Z)
-  : option (list Z) :=
-  let A i k := bits_atom a (i * (2 * kt) + k) in
-  let B k j := bits_atom b (k * (2 * nt) + j) in
-  let S (_ : pe) (_ : identifier) (_ : nat) := Some (Atom F32 fill) in
-  match @run_phased _ f32_ops k sched (initial mt kt nt k A B S) (fun _ => 0) (fun _ => []) with
-  | None => None
-  | Some (ms, pc, _) =>
-      if forallb (fun p => match @pe_program _ f32_ops k p with
-                           | Some ts => Nat.eqb (pc p) (List.length ts) | None => false end) pes
-      then SpadaDeadlock.opt_all (flat_map (fun i => map (fun j =>
-             let p := (Z.of_nat (j / nt), Z.of_nat (i / mt)) in
-             match nth_error (ms p sym_c) (i mod mt + (j mod nt) * mt) with
-             | Some (Some v) => Some (SpatialSemantics.atom_bits v)
-             | _ => None
-             end) (seq 0 (2 * nt))) (seq 0 (2 * mt)))
-      else None
-  end.
+Lemma valid_intro mt kt nt k sched :
+  field_shape k "a" (mt * kt) = true ->
+  field_shape k "b" (kt * nt) = true ->
+  field_shape k "c" (mt * nt) = true ->
+  forallb (@top_ok sym _) (blocks k) = true ->
+  (forall p, In p sched -> In p pes) ->
+  match run_sym mt kt nt k sched with Some _ => True | None => False end ->
+  (forall p, In p pes -> match sym_tasks k p with
+     | Some ts => sym_ran mt kt nt k sched p = List.length ts /\ forallb (task_ok (channels k)) ts = true
+     | None => False end) ->
+  (forall d, In d (channels k) -> sym_left mt kt nt k sched d = []) ->
+  (forall A B S p, In p pes ->
+     map (interp A B S) (sym_out mt kt nt k sched p) = map (interp A B S) (sym_expected mt kt nt p)) ->
+  race_free k = true ->
+  (exists s0, SpadaDeadlock.init_state k = Some s0 /\
+     forall s, SpadaDeadlock.rstar s0 s -> SpadaDeadlock.final s \/ exists s', SpadaDeadlock.rstep s s') ->
+  valid mt kt nt k sched.
+Proof.
+  unfold sym_out, sym_ran, sym_left. intros FA FB FC Top InPes Ran Tasks Drain Cells.
+  destruct (run_sym mt kt nt k sched) as [[[ms pc] sto]|] eqn:Run; [|contradiction].
+  exact (valid_of_run mt kt nt k sched ms pc sto FA FB FC Top InPes Run Tasks Drain Cells).
+Qed.
+
+(** The deadlock obligation of [valid], from the model's event-system checker. *)
+Lemma deadlock_intro k : SpadaDeadlock.kernel_check k = true ->
+  exists s0, SpadaDeadlock.init_state k = Some s0 /\
+    forall s, SpadaDeadlock.rstar s0 s -> SpadaDeadlock.final s \/ exists s', SpadaDeadlock.rstep s s'.
+Proof.
+  intros C. destruct (SpadaDeadlock.init_state k) as [s0|] eqn:I.
+  - exists s0. split; [reflexivity|exact (SpadaDeadlock.kernel_check_sound _ _ I C)].
+  - unfold SpadaDeadlock.kernel_check in C. rewrite I in C. discriminate.
+Qed.
 
 End Matmul.

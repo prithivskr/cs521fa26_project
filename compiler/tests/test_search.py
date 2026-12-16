@@ -142,6 +142,15 @@ def check_pairing(test, messages):
 
 
 class ProtocolTest(unittest.TestCase):
+    def test_seed_resubmission_is_not_a_discovery(self):
+        script = Script(lambda w, n, m: completion(submit(1)) if n == 1 else completion(content='stop'))
+        sessions = Sessions(lambda w, a: {**measured(w, a), 'id': 'spada', 'worker': -1},
+                            launches_per_submit=0)
+        result, _ = run(session_factory=sessions, endpoint=script.endpoint())
+        self.assertEqual(len(sessions.calls), 1)
+        self.assertIsNone(result['best_id'])
+        self.assertEqual(result['stats']['proved'], 0)
+
     def test_serial_records_rank_and_redact(self):
         def reply(w, n, messages):
             return {1: completion(call('inspect', {'subject': 'contract'}, 'a1'), submit(1, 'a2')),

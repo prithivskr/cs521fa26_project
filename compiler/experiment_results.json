@@ -38,7 +38,7 @@
    "memory_bytes": 4294967296,
    "timeout_seconds": 120,
    "scope": "Per Rocq process for workspace elaboration and IR export, before proof. Large unrolled proposals can exhaust this cap. The separate proof uses its own limits.",
-   "interpretation": "A workspace resource message reports a signal, not its cause. A model-free replay of repair large-serial revision 37 ran out of memory at 4 GiB but materialized at 12 GiB; limits were not raised in search."
+   "interpretation": "Workspace counts include edit, check and submit results reporting a Rocq signal. Agents saw a generic resource-limit message, not a specific cause. A model-free replay of repair large-serial revision 37 ran out of memory at 4 GiB but materialized at 12 GiB; limits were not raised in search."
   }
  },
  "pilot_diagnosis": {
@@ -55,23 +55,23 @@
   ]
  },
  "totals": {
-  "arms": 18,
-  "tokens": 5483981,
-  "calls": 433,
-  "search_launches": 7,
-  "validation_runs": 560,
-  "submitted": 24,
-  "proved": 8,
+  "arms": 24,
+  "tokens": 8072432,
+  "calls": 613,
+  "search_launches": 13,
+  "validation_runs": 798,
+  "submitted": 36,
+  "proved": 14,
   "candidates": {
    "build_failed": 1,
-   "incorrect": 15,
-   "measured": 7,
+   "incorrect": 21,
+   "measured": 13,
    "unproved": 1
   },
   "validation": {
-   "loss": 3,
-   "no_candidate": 14,
-   "tie": 1
+   "loss": 7,
+   "no_candidate": 15,
+   "tie": 2
   }
  },
  "batches": [
@@ -830,6 +830,381 @@
    "workspace_resource_messages": {
     "large-independent-a1": 7,
     "large-serial-a1": 8
+   }
+  },
+  {
+   "id": "fast",
+   "plan_sha256": "52124649c7840d18053bc01746db7ca66ceb9f9f8934316275cd2e773c6d6a9e",
+   "inputs_sha256": "5b1dda96f5ea0bfe929d3e198b9773771b4f424626f2a44f04d07c88ae741c89",
+   "public_prompt_sha256": {
+    "small": "b7c45e02e3a0af1999e82f2165c89894e1797f716037add85a5c8cf14c149df6",
+    "large": "8fe13fe7e3b408f467963c52c215013fdb4d068ba466a8f718550e6903c8c928"
+   },
+   "started": "2026-12-16T15:06:51+00:00",
+   "finished": "2026-12-16T15:37:47+00:00",
+   "feedback": "fast",
+   "tokens_per_arm": 450000,
+   "workloads": {
+    "small": {
+     "tile": [
+      2,
+      3,
+      2
+     ],
+     "kind": "debug",
+     "sealed_cases_sha256": "43c4b171b6425415c545b0240e748dc74adc8e48ccec230ef6607d2d04698f07"
+    },
+    "large": {
+     "tile": [
+      6,
+      6,
+      6
+     ],
+     "kind": "weak_signal",
+     "sealed_cases_sha256": "2b4e73f65eb5e208cb14dfbd843afd875388809ff9e568a40fed429631249450"
+    }
+   },
+   "totals": {
+    "arms": 6,
+    "tokens": 2588451,
+    "calls": 180,
+    "search_launches": 6,
+    "validation_runs": 238,
+    "submitted": 12,
+    "proved": 6,
+    "candidates": {
+     "incorrect": 6,
+     "measured": 6
+    },
+    "validation": {
+     "loss": 4,
+     "no_candidate": 1,
+     "tie": 1
+    }
+   },
+   "archived_failures": {
+    "cancel_witness": 6
+   },
+   "arms": [
+    {
+     "arm": "small-serial",
+     "workers": 1,
+     "status": "complete",
+     "stop": "model_stop",
+     "tokens": 391937,
+     "calls": 23,
+     "search_launches": 2,
+     "validation_runs": 42,
+     "search_seconds": 572.137,
+     "submitted": 4,
+     "proved": 2,
+     "candidates": {
+      "incorrect": 2,
+      "measured": 2
+     },
+     "validation": "tie",
+     "best_id": "w0.2",
+     "ir_hash": "6964ccec6e4c22e9a523d5cf653b480ca2e0ef9545d728f5ae085720522a56b6",
+     "search_cycles": 7198,
+     "fastest_compatible": "cached-split",
+     "clear_win": false,
+     "fresh_samples": {
+      "baseline-split": [
+       7204,
+       7204,
+       7213,
+       7205,
+       7204
+      ],
+      "cached-split": [
+       7201,
+       7207,
+       7231,
+       7195,
+       7196
+      ],
+      "candidate": [
+       7193,
+       7200,
+       7194,
+       7196,
+       7197
+      ]
+     },
+     "implementation_status": {
+      "baseline-split": "qualified",
+      "cached-split": "qualified",
+      "candidate": "qualified"
+     },
+     "fresh_median_cycles": {
+      "baseline-split": 7204,
+      "cached-split": 7201,
+      "candidate": 7196
+     }
+    },
+    {
+     "arm": "small-independent",
+     "workers": 2,
+     "status": "complete",
+     "stop": "tokens",
+     "tokens": 438297,
+     "calls": 33,
+     "search_launches": 1,
+     "validation_runs": 42,
+     "search_seconds": 395.814,
+     "submitted": 1,
+     "proved": 1,
+     "candidates": {
+      "measured": 1
+     },
+     "validation": "loss",
+     "best_id": "w1.0",
+     "ir_hash": "b959da729ae8c7dda7ef0152708a50d206ef6201745c736514ab139a8b9f1b45",
+     "search_cycles": 7216,
+     "fastest_compatible": "cached-split",
+     "clear_win": false,
+     "fresh_samples": {
+      "baseline-split": [
+       7205,
+       7202,
+       7237,
+       7207,
+       7211
+      ],
+      "cached-split": [
+       7195,
+       7192,
+       7198,
+       7194,
+       7197
+      ],
+      "candidate": [
+       7222,
+       7218,
+       7217,
+       7217,
+       7230
+      ]
+     },
+     "implementation_status": {
+      "baseline-split": "qualified",
+      "cached-split": "qualified",
+      "candidate": "qualified"
+     },
+     "fresh_median_cycles": {
+      "baseline-split": 7207,
+      "cached-split": 7195,
+      "candidate": 7218
+     }
+    },
+    {
+     "arm": "small-shared",
+     "workers": 2,
+     "status": "complete",
+     "stop": "tokens",
+     "tokens": 441912,
+     "calls": 35,
+     "search_launches": 1,
+     "validation_runs": 42,
+     "search_seconds": 294.625,
+     "submitted": 1,
+     "proved": 1,
+     "candidates": {
+      "measured": 1
+     },
+     "validation": "loss",
+     "best_id": "w1.0",
+     "ir_hash": "c41de4a9df185533cce1c6d348de66b47f3cfa005bc4467744d3dc5805e49c29",
+     "search_cycles": 7322,
+     "fastest_compatible": "cached-split",
+     "clear_win": false,
+     "fresh_samples": {
+      "baseline-split": [
+       7204,
+       7214,
+       7207,
+       7202,
+       7198
+      ],
+      "cached-split": [
+       7197,
+       7206,
+       7194,
+       7193,
+       7197
+      ],
+      "candidate": [
+       7308,
+       7316,
+       7315,
+       7315,
+       7313
+      ]
+     },
+     "implementation_status": {
+      "baseline-split": "qualified",
+      "cached-split": "qualified",
+      "candidate": "qualified"
+     },
+     "fresh_median_cycles": {
+      "baseline-split": 7204,
+      "cached-split": 7197,
+      "candidate": 7315
+     }
+    },
+    {
+     "arm": "large-serial",
+     "workers": 1,
+     "status": "complete",
+     "stop": "tokens",
+     "tokens": 440491,
+     "calls": 25,
+     "search_launches": 1,
+     "validation_runs": 42,
+     "search_seconds": 661.795,
+     "submitted": 4,
+     "proved": 1,
+     "candidates": {
+      "incorrect": 3,
+      "measured": 1
+     },
+     "validation": "loss",
+     "best_id": "w0.2",
+     "ir_hash": "591c481f15a169c76b82d338f730b08476aec041e5918a5da0ad6d7a21c6f9bc",
+     "search_cycles": 29249,
+     "fastest_compatible": "cached-split",
+     "clear_win": false,
+     "fresh_samples": {
+      "baseline-split": [
+       14546,
+       14544,
+       14545,
+       14542,
+       14542
+      ],
+      "cached-split": [
+       13813,
+       13822,
+       13815,
+       13817,
+       13814
+      ],
+      "candidate": [
+       29245,
+       29252,
+       29276,
+       29251,
+       29249
+      ]
+     },
+     "implementation_status": {
+      "baseline-split": "qualified",
+      "cached-split": "qualified",
+      "candidate": "qualified"
+     },
+     "fresh_median_cycles": {
+      "baseline-split": 14544,
+      "cached-split": 13815,
+      "candidate": 29251
+     }
+    },
+    {
+     "arm": "large-independent",
+     "workers": 2,
+     "status": "complete",
+     "stop": "tokens",
+     "tokens": 439646,
+     "calls": 31,
+     "search_launches": 0,
+     "validation_runs": 28,
+     "search_seconds": 433.656,
+     "submitted": 0,
+     "proved": 0,
+     "candidates": {},
+     "validation": "no_candidate",
+     "qualified_reference_medians": {
+      "baseline-split": 14545,
+      "cached-split": 13820
+     },
+     "edit_and_check_observations": {
+      "edit_error": 10,
+      "ir:invalid": 2,
+      "ir:invalid_select_condition": 1,
+      "ir:stuck": 7,
+      "resource_limit": 6
+     }
+    },
+    {
+     "arm": "large-shared",
+     "workers": 2,
+     "status": "complete",
+     "stop": "tokens",
+     "tokens": 436168,
+     "calls": 33,
+     "search_launches": 1,
+     "validation_runs": 42,
+     "search_seconds": 555.256,
+     "submitted": 2,
+     "proved": 1,
+     "candidates": {
+      "incorrect": 1,
+      "measured": 1
+     },
+     "validation": "loss",
+     "best_id": "w0.1",
+     "ir_hash": "24af315c58209e1b3a876d1452ccecb5c6852aa66aca681800d3359099d2298b",
+     "search_cycles": 16676,
+     "fastest_compatible": "cached-split",
+     "clear_win": false,
+     "fresh_samples": {
+      "baseline-split": [
+       14552,
+       14546,
+       14546,
+       14547,
+       14542
+      ],
+      "cached-split": [
+       13818,
+       13816,
+       13812,
+       13818,
+       13838
+      ],
+      "candidate": [
+       16654,
+       16651,
+       16650,
+       16649,
+       16647
+      ]
+     },
+     "implementation_status": {
+      "baseline-split": "qualified",
+      "cached-split": "qualified",
+      "candidate": "qualified"
+     },
+     "fresh_median_cycles": {
+      "baseline-split": 14546,
+      "cached-split": 13818,
+      "candidate": 16650
+     }
+    }
+   ],
+   "provenance": {
+    "heads": [
+     "4a7572f9816ef1646e38815e7753897d39459ea1",
+     "d65e05af8e7d83b98ee99bcc86363b11e90388c0"
+    ],
+    "dirty_manifests": 6,
+    "source_map_sha256": [
+     "a592486b1377dc466de30526de93c5085adb8a54c54a1769fb8668055ee8bcfd"
+    ]
+   },
+   "workspace_resource_messages": {
+    "large-independent-a1": 6,
+    "large-serial-a1": 2,
+    "large-shared-a1": 6
    }
   }
  ]

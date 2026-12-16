@@ -1,13 +1,11 @@
 {
  "schema": "spada-bench/1",
- "status": "incomplete",
- "pending_arms": [
-  "large (awaiting frozen.tile)"
- ],
- "generated": "2026-12-16T11:10:15+00:00",
+ "status": "complete",
+ "pending_arms": [],
+ "generated": "2026-12-16T11:31:51+00:00",
  "question": "Proof-gated synthesis of the 2x2-PE split-rounding f32 matmul: serial vs independent vs shared-archive search under equal per-arm caps.",
  "protocol": {
-  "plan_sha256": "3d075df062002ebc03a69ad1527a79c9227e7e7d947e8984fc84cfe1db6a691e",
+  "plan_sha256": "8490ef94ce2913e52932a12f86872c99fb5cfe2962b4ce58de2a1033a3c076e2",
   "workloads": {
    "small": {
     "tile": [
@@ -21,9 +19,31 @@
      6,
      4
     ]
+   },
+   "large": {
+    "tile": [
+     6,
+     6,
+     6
+    ],
+    "kind": "weak_signal",
+    "global_mkn": [
+     12,
+     12,
+     12
+    ]
    }
   },
-  "qualification": null,
+  "qualification": {
+   "tile": [
+    6,
+    6,
+    6
+   ],
+   "kind": "weak_signal",
+   "repeats": 5,
+   "sha256": "679a8c10fd4329a59ede83cb1370c30b339be0e8f76adc6ed18b75862a676901"
+  },
   "arms": [
    {
     "id": "small-serial",
@@ -40,6 +60,24 @@
    {
     "id": "small-shared",
     "workload": "small",
+    "strategy": "shared",
+    "workers": 2
+   },
+   {
+    "id": "large-serial",
+    "workload": "large",
+    "strategy": "serial",
+    "workers": 1
+   },
+   {
+    "id": "large-independent",
+    "workload": "large",
+    "strategy": "independent",
+    "workers": 2
+   },
+   {
+    "id": "large-shared",
+    "workload": "large",
     "strategy": "shared",
     "workers": 2
    }
@@ -96,9 +134,10 @@
    },
    "consistent": true
   },
-  "inputs_sha256": "200b5888c2d6bc6208faf045c38efe8aa5af2e783bf7b44e1d064712ff6b9b80",
+  "inputs_sha256": "e4b1926000e9b37c35fdbdd64fc2810b376ee7a90b2033e48cb567d945f98655",
   "public_prompt_sha256": {
-   "small": "31a5d557f738a1dc6cba43801cf87bcb461a73f0abe372bf6d9492b5303bf5f6"
+   "small": "31a5d557f738a1dc6cba43801cf87bcb461a73f0abe372bf6d9492b5303bf5f6",
+   "large": "994c10fa408914b679711708c6f88c0cd5486c645e2e77e374557dc391465a4c"
   },
   "sources": {
    "compiler/Exchange.v": "cefc236e7e8c0a3f609784540db27c31e6b960bc0a70ba71879e8f02f675b2b4",
@@ -190,6 +229,18 @@
    "resource_limits": "systemd scope",
    "finished": "2026-12-16T11:10:15+00:00",
    "peak_concurrent_arms": 3
+  },
+  {
+   "started": "2026-12-16T11:18:26+00:00",
+   "retry_spent": [],
+   "arms": [
+    "large-serial",
+    "large-independent",
+    "large-shared"
+   ],
+   "resource_limits": "systemd scope",
+   "finished": "2026-12-16T11:31:51+00:00",
+   "peak_concurrent_arms": 3
   }
  ],
  "summary": [
@@ -252,6 +303,66 @@
    "verdict": "tie with cached-split (samples overlap)",
    "speed_qualifying": true,
    "speed_label": "tie"
+  },
+  {
+   "arm": "large-serial",
+   "status": "complete",
+   "workers": 1,
+   "proved": 3,
+   "submissions": 9,
+   "first_proved_s": 216.068,
+   "tokens_used": 476316,
+   "launches_used": 0,
+   "search_elapsed_s": 411.487,
+   "stop_reason": "tokens",
+   "winner_median_cycles": null,
+   "fastest_compatible": "cached-split",
+   "baseline_median_cycles": 13816,
+   "median_speedup": null,
+   "clear_win": null,
+   "verdict": "no verified implementation",
+   "speed_qualifying": false,
+   "speed_label": "no verified implementation"
+  },
+  {
+   "arm": "large-independent",
+   "status": "complete",
+   "workers": 2,
+   "proved": 0,
+   "submissions": 6,
+   "first_proved_s": null,
+   "tokens_used": 481976,
+   "launches_used": 0,
+   "search_elapsed_s": 353.186,
+   "stop_reason": "tokens",
+   "winner_median_cycles": null,
+   "fastest_compatible": "cached-split",
+   "baseline_median_cycles": 13812,
+   "median_speedup": null,
+   "clear_win": null,
+   "verdict": "no verified implementation",
+   "speed_qualifying": false,
+   "speed_label": "no verified implementation"
+  },
+  {
+   "arm": "large-shared",
+   "status": "complete",
+   "workers": 2,
+   "proved": 4,
+   "submissions": 4,
+   "first_proved_s": 208.365,
+   "tokens_used": 484687,
+   "launches_used": 0,
+   "search_elapsed_s": 301.45,
+   "stop_reason": "tokens",
+   "winner_median_cycles": null,
+   "fastest_compatible": "cached-split",
+   "baseline_median_cycles": 13815,
+   "median_speedup": null,
+   "clear_win": null,
+   "verdict": "no verified implementation",
+   "speed_qualifying": false,
+   "speed_label": "no verified implementation"
   }
  ],
  "baselines_by_workload": {
@@ -332,13 +443,91 @@
      ]
     }
    ]
+  },
+  "large": {
+   "baseline-split": [
+    {
+     "arm": "large-serial",
+     "status": "qualified",
+     "cycles": 14542,
+     "samples": [
+      14539,
+      14548,
+      14542,
+      14542,
+      14549
+     ]
+    },
+    {
+     "arm": "large-independent",
+     "status": "qualified",
+     "cycles": 14543,
+     "samples": [
+      14543,
+      14553,
+      14541,
+      14559,
+      14539
+     ]
+    },
+    {
+     "arm": "large-shared",
+     "status": "qualified",
+     "cycles": 14545,
+     "samples": [
+      14545,
+      14543,
+      14544,
+      14547,
+      14564
+     ]
+    }
+   ],
+   "cached-split": [
+    {
+     "arm": "large-serial",
+     "status": "qualified",
+     "cycles": 13816,
+     "samples": [
+      13813,
+      13818,
+      13812,
+      13816,
+      13816
+     ]
+    },
+    {
+     "arm": "large-independent",
+     "status": "qualified",
+     "cycles": 13812,
+     "samples": [
+      13811,
+      13809,
+      13813,
+      13812,
+      13812
+     ]
+    },
+    {
+     "arm": "large-shared",
+     "status": "qualified",
+     "cycles": 13815,
+     "samples": [
+      13810,
+      13846,
+      13817,
+      13815,
+      13810
+     ]
+    }
+   ]
   }
  },
  "totals": {
-  "tokens_all_attempts": 1471523,
-  "model_calls_all_attempts": 94,
+  "tokens_all_attempts": 2914502,
+  "model_calls_all_attempts": 197,
   "search_launches_all_attempts": 1,
-  "attempts": 3
+  "attempts": 6
  },
  "arms": [
   {
@@ -1067,6 +1256,811 @@
     "workload_kind": "debug"
    },
    "tokens_all_attempts": 483305
+  },
+  {
+   "id": "large-serial",
+   "workload": "large",
+   "tile": [
+    6,
+    6,
+    6
+   ],
+   "strategy": "serial",
+   "workers": 1,
+   "status": "complete",
+   "attempts": [
+    {
+     "n": 1,
+     "kind": "search",
+     "source_attempt": null,
+     "work": "compiler/.work/bench-pilot/runs/large-serial-a1",
+     "argv": [
+      "./run",
+      "search",
+      "--strategy",
+      "serial",
+      "--tile",
+      "6,6,6",
+      "--feedback",
+      "deep",
+      "--tokens",
+      "500000",
+      "--launches",
+      "50",
+      "--seconds",
+      "7200.0",
+      "--repeats",
+      "5",
+      "--transport",
+      "auto",
+      "--call-timeout",
+      "600.0",
+      "--max-output",
+      "16384",
+      "--context-tokens",
+      "32000",
+      "--cases",
+      "compiler/.work/bench-pilot/cases-large.json",
+      "--work",
+      "compiler/.work/bench-pilot/runs/large-serial-a1"
+     ],
+     "started": "2026-12-16T11:18:26+00:00",
+     "finished": "2026-12-16T11:31:51+00:00",
+     "wall_s": 805.2,
+     "exit": 0,
+     "status": "complete",
+     "killed_by": null,
+     "concurrent_arms": 3,
+     "memory_peak_mb": 1142,
+     "oom_kills": 0,
+     "spend": {
+      "source": "search.json",
+      "tokens_used": 476316,
+      "input": 443215,
+      "output": 33101,
+      "unknown_usage_calls": 0,
+      "model_calls": 28,
+      "launches": 0
+     }
+    }
+   ],
+   "retried_after_spend": false,
+   "resource_limited": false,
+   "search": {
+    "stop_reason": "tokens",
+    "error": null,
+    "slot_outcomes": [
+     "tokens"
+    ],
+    "tokens": {
+     "limit": 500000,
+     "used": 476316,
+     "input": 443215,
+     "output": 33101,
+     "unknown_usage_calls": 0,
+     "overrun_calls": 0
+    },
+    "launches": {
+     "limit": 50,
+     "used": 0,
+     "refused": 0,
+     "by_worker": {}
+    },
+    "seconds": {
+     "limit": 7200.0,
+     "elapsed": 411.487
+    },
+    "inference_calls": 28,
+    "failed_calls": 0,
+    "tool_calls": 29,
+    "invalid_calls": 0,
+    "tool_errors": 0,
+    "compactions": 0,
+    "sessions": 1,
+    "trajectories": 1,
+    "submissions": 9,
+    "proved": 3,
+    "qualifying": 0,
+    "proof_rate": 0.3333333333333333,
+    "first_proved_s": 216.068,
+    "candidate_status_counts": {
+     "build_failed": 3,
+     "incorrect": 6
+    },
+    "proof_failures": 6,
+    "best_id": null,
+    "campaign": {
+     "feedback": "deep",
+     "workers": 1,
+     "submissions": 9,
+     "evaluated": 9,
+     "deduplicated": 0,
+     "launches": 0,
+     "diagnoses": 0,
+     "proved": 3,
+     "measured": 0,
+     "by_status": {
+      "build_failed": 3,
+      "incorrect": 6
+     },
+     "first_proof_seconds": 216.075
+    },
+    "candidates": [
+     {
+      "id": "w0.0",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": null,
+      "status": "build_failed",
+      "proved": true,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 216.068
+     },
+     {
+      "id": "w0.1",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w0.0",
+      "status": "build_failed",
+      "proved": true,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 251.826
+     },
+     {
+      "id": "w0.2",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w0.1",
+      "status": "incorrect",
+      "proved": false,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 306.772
+     },
+     {
+      "id": "w0.3",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w0.2",
+      "status": "incorrect",
+      "proved": false,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 316.871
+     },
+     {
+      "id": "w0.4",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w0.3",
+      "status": "incorrect",
+      "proved": false,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 324.631
+     },
+     {
+      "id": "w0.5",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w0.4",
+      "status": "incorrect",
+      "proved": false,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 334.111
+     },
+     {
+      "id": "w0.6",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w0.5",
+      "status": "incorrect",
+      "proved": false,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 350.291
+     },
+     {
+      "id": "w0.7",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w0.6",
+      "status": "build_failed",
+      "proved": true,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 376.356
+     },
+     {
+      "id": "w0.8",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w0.7",
+      "status": "incorrect",
+      "proved": false,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 404.774
+     }
+    ],
+    "candidates_omitted": 0
+   },
+   "validation": {
+    "verdict": "no verified implementation",
+    "claim": "no_candidate",
+    "fastest_compatible": "cached-split",
+    "median_speedup": null,
+    "clear_win": null,
+    "cases": [
+     "fast",
+     "cancel",
+     "subnormal",
+     "overflow",
+     "special",
+     "random:1",
+     "bits:2",
+     "random:14097192075803912938",
+     "bits:2673212281952882963"
+    ],
+    "simulator_runs": 28,
+    "winner": null,
+    "freeze_error": null,
+    "implementations": {
+     "baseline-split": {
+      "status": "qualified",
+      "proved": true,
+      "validated": true,
+      "cycles": 14542,
+      "samples": [
+       14539,
+       14548,
+       14542,
+       14542,
+       14549
+      ],
+      "spread": 0.0006876633200385092
+     },
+     "cached-split": {
+      "status": "qualified",
+      "proved": true,
+      "validated": true,
+      "cycles": 13816,
+      "samples": [
+       13813,
+       13818,
+       13812,
+       13816,
+       13816
+      ],
+      "spread": 0.00043427909669947886
+     }
+    },
+    "attempt": 1
+   },
+   "speed": {
+    "qualifying": false,
+    "label": "no verified implementation",
+    "workload_kind": "weak_signal",
+    "nonqualifying_timing_samples": []
+   },
+   "tokens_all_attempts": 476316
+  },
+  {
+   "id": "large-independent",
+   "workload": "large",
+   "tile": [
+    6,
+    6,
+    6
+   ],
+   "strategy": "independent",
+   "workers": 2,
+   "status": "complete",
+   "attempts": [
+    {
+     "n": 1,
+     "kind": "search",
+     "source_attempt": null,
+     "work": "compiler/.work/bench-pilot/runs/large-independent-a1",
+     "argv": [
+      "./run",
+      "search",
+      "--strategy",
+      "independent",
+      "--workers",
+      "2",
+      "--tile",
+      "6,6,6",
+      "--feedback",
+      "deep",
+      "--tokens",
+      "500000",
+      "--launches",
+      "50",
+      "--seconds",
+      "7200.0",
+      "--repeats",
+      "5",
+      "--transport",
+      "auto",
+      "--call-timeout",
+      "600.0",
+      "--max-output",
+      "16384",
+      "--context-tokens",
+      "32000",
+      "--cases",
+      "compiler/.work/bench-pilot/cases-large.json",
+      "--work",
+      "compiler/.work/bench-pilot/runs/large-independent-a1"
+     ],
+     "started": "2026-12-16T11:18:26+00:00",
+     "finished": "2026-12-16T11:30:46+00:00",
+     "wall_s": 740.2,
+     "exit": 0,
+     "status": "complete",
+     "killed_by": null,
+     "concurrent_arms": 3,
+     "memory_peak_mb": 1130,
+     "oom_kills": 0,
+     "spend": {
+      "source": "search.json",
+      "tokens_used": 481976,
+      "input": 413410,
+      "output": 68566,
+      "unknown_usage_calls": 0,
+      "model_calls": 39,
+      "launches": 0
+     }
+    }
+   ],
+   "retried_after_spend": false,
+   "resource_limited": false,
+   "search": {
+    "stop_reason": "tokens",
+    "error": null,
+    "slot_outcomes": [
+     "tokens",
+     "tokens"
+    ],
+    "tokens": {
+     "limit": 500000,
+     "used": 481976,
+     "input": 413410,
+     "output": 68566,
+     "unknown_usage_calls": 0,
+     "overrun_calls": 0
+    },
+    "launches": {
+     "limit": 50,
+     "used": 0,
+     "refused": 0,
+     "by_worker": {}
+    },
+    "seconds": {
+     "limit": 7200.0,
+     "elapsed": 353.186
+    },
+    "inference_calls": 39,
+    "failed_calls": 0,
+    "tool_calls": 39,
+    "invalid_calls": 1,
+    "tool_errors": 0,
+    "compactions": 0,
+    "sessions": 2,
+    "trajectories": 2,
+    "submissions": 6,
+    "proved": 0,
+    "qualifying": 0,
+    "proof_rate": 0.0,
+    "first_proved_s": null,
+    "candidate_status_counts": {
+     "incorrect": 6
+    },
+    "proof_failures": 6,
+    "best_id": null,
+    "campaign": {
+     "feedback": "deep",
+     "workers": 2,
+     "submissions": 6,
+     "evaluated": 6,
+     "deduplicated": 0,
+     "launches": 0,
+     "diagnoses": 0,
+     "proved": 0,
+     "measured": 0,
+     "by_status": {
+      "incorrect": 6
+     }
+    },
+    "candidates": [
+     {
+      "id": "w0.0",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": null,
+      "status": "incorrect",
+      "proved": false,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 36.382
+     },
+     {
+      "id": "w0.1",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w0.0",
+      "status": "incorrect",
+      "proved": false,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 102.046
+     },
+     {
+      "id": "w0.2",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w0.1",
+      "status": "incorrect",
+      "proved": false,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 141.342
+     },
+     {
+      "id": "w0.3",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w0.2",
+      "status": "incorrect",
+      "proved": false,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 177.078
+     },
+     {
+      "id": "w0.4",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w0.3",
+      "status": "incorrect",
+      "proved": false,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 204.401
+     },
+     {
+      "id": "w0.5",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w0.4",
+      "status": "incorrect",
+      "proved": false,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 246.025
+     }
+    ],
+    "candidates_omitted": 0
+   },
+   "validation": {
+    "verdict": "no verified implementation",
+    "claim": "no_candidate",
+    "fastest_compatible": "cached-split",
+    "median_speedup": null,
+    "clear_win": null,
+    "cases": [
+     "fast",
+     "cancel",
+     "subnormal",
+     "overflow",
+     "special",
+     "random:1",
+     "bits:2",
+     "random:14097192075803912938",
+     "bits:2673212281952882963"
+    ],
+    "simulator_runs": 28,
+    "winner": null,
+    "freeze_error": null,
+    "implementations": {
+     "baseline-split": {
+      "status": "qualified",
+      "proved": true,
+      "validated": true,
+      "cycles": 14543,
+      "samples": [
+       14543,
+       14553,
+       14541,
+       14559,
+       14539
+      ],
+      "spread": 0.001375232070411882
+     },
+     "cached-split": {
+      "status": "qualified",
+      "proved": true,
+      "validated": true,
+      "cycles": 13812,
+      "samples": [
+       13811,
+       13809,
+       13813,
+       13812,
+       13812
+      ],
+      "spread": 0.0002896032435563278
+     }
+    },
+    "attempt": 1
+   },
+   "speed": {
+    "qualifying": false,
+    "label": "no verified implementation",
+    "workload_kind": "weak_signal",
+    "nonqualifying_timing_samples": []
+   },
+   "tokens_all_attempts": 481976
+  },
+  {
+   "id": "large-shared",
+   "workload": "large",
+   "tile": [
+    6,
+    6,
+    6
+   ],
+   "strategy": "shared",
+   "workers": 2,
+   "status": "complete",
+   "attempts": [
+    {
+     "n": 1,
+     "kind": "search",
+     "source_attempt": null,
+     "work": "compiler/.work/bench-pilot/runs/large-shared-a1",
+     "argv": [
+      "./run",
+      "search",
+      "--strategy",
+      "shared",
+      "--workers",
+      "2",
+      "--tile",
+      "6,6,6",
+      "--feedback",
+      "deep",
+      "--tokens",
+      "500000",
+      "--launches",
+      "50",
+      "--seconds",
+      "7200.0",
+      "--repeats",
+      "5",
+      "--transport",
+      "auto",
+      "--call-timeout",
+      "600.0",
+      "--max-output",
+      "16384",
+      "--context-tokens",
+      "32000",
+      "--cases",
+      "compiler/.work/bench-pilot/cases-large.json",
+      "--work",
+      "compiler/.work/bench-pilot/runs/large-shared-a1"
+     ],
+     "started": "2026-12-16T11:18:26+00:00",
+     "finished": "2026-12-16T11:29:56+00:00",
+     "wall_s": 690.2,
+     "exit": 0,
+     "status": "complete",
+     "killed_by": null,
+     "concurrent_arms": 3,
+     "memory_peak_mb": 1355,
+     "oom_kills": 0,
+     "spend": {
+      "source": "search.json",
+      "tokens_used": 484687,
+      "input": 422152,
+      "output": 62535,
+      "unknown_usage_calls": 0,
+      "model_calls": 36,
+      "launches": 0
+     }
+    }
+   ],
+   "retried_after_spend": false,
+   "resource_limited": false,
+   "search": {
+    "stop_reason": "tokens",
+    "error": null,
+    "slot_outcomes": [
+     "tokens",
+     "tokens"
+    ],
+    "tokens": {
+     "limit": 500000,
+     "used": 484687,
+     "input": 422152,
+     "output": 62535,
+     "unknown_usage_calls": 0,
+     "overrun_calls": 0
+    },
+    "launches": {
+     "limit": 50,
+     "used": 0,
+     "refused": 0,
+     "by_worker": {}
+    },
+    "seconds": {
+     "limit": 7200.0,
+     "elapsed": 301.45
+    },
+    "inference_calls": 36,
+    "failed_calls": 0,
+    "tool_calls": 43,
+    "invalid_calls": 0,
+    "tool_errors": 0,
+    "compactions": 0,
+    "sessions": 2,
+    "trajectories": 2,
+    "submissions": 4,
+    "proved": 4,
+    "qualifying": 0,
+    "proof_rate": 1.0,
+    "first_proved_s": 208.365,
+    "candidate_status_counts": {
+     "build_failed": 4
+    },
+    "proof_failures": 0,
+    "best_id": null,
+    "campaign": {
+     "feedback": "deep",
+     "workers": 2,
+     "submissions": 4,
+     "evaluated": 4,
+     "deduplicated": 0,
+     "launches": 0,
+     "diagnoses": 0,
+     "proved": 4,
+     "measured": 0,
+     "by_status": {
+      "build_failed": 4
+     },
+     "first_proof_seconds": 208.373
+    },
+    "candidates": [
+     {
+      "id": "w1.0",
+      "worker": 1,
+      "trajectory": 2,
+      "parent": null,
+      "status": "build_failed",
+      "proved": true,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 208.365
+     },
+     {
+      "id": "w1.1",
+      "worker": 1,
+      "trajectory": 2,
+      "parent": "w1.0",
+      "status": "build_failed",
+      "proved": true,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 241.061
+     },
+     {
+      "id": "w1.2",
+      "worker": 1,
+      "trajectory": 2,
+      "parent": "w1.1",
+      "status": "build_failed",
+      "proved": true,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 287.692
+     },
+     {
+      "id": "w0.0",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w1.1",
+      "status": "build_failed",
+      "proved": true,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 289.423
+     }
+    ],
+    "candidates_omitted": 0
+   },
+   "validation": {
+    "verdict": "no verified implementation",
+    "claim": "no_candidate",
+    "fastest_compatible": "cached-split",
+    "median_speedup": null,
+    "clear_win": null,
+    "cases": [
+     "fast",
+     "cancel",
+     "subnormal",
+     "overflow",
+     "special",
+     "random:1",
+     "bits:2",
+     "random:14097192075803912938",
+     "bits:2673212281952882963"
+    ],
+    "simulator_runs": 28,
+    "winner": null,
+    "freeze_error": null,
+    "implementations": {
+     "baseline-split": {
+      "status": "qualified",
+      "proved": true,
+      "validated": true,
+      "cycles": 14545,
+      "samples": [
+       14545,
+       14543,
+       14544,
+       14547,
+       14564
+      ],
+      "spread": 0.0014437951185974562
+     },
+     "cached-split": {
+      "status": "qualified",
+      "proved": true,
+      "validated": true,
+      "cycles": 13815,
+      "samples": [
+       13810,
+       13846,
+       13817,
+       13815,
+       13810
+      ],
+      "spread": 0.0026058631921824105
+     }
+    },
+    "attempt": 1
+   },
+   "speed": {
+    "qualifying": false,
+    "label": "no verified implementation",
+    "workload_kind": "weak_signal",
+    "nonqualifying_timing_samples": []
+   },
+   "tokens_all_attempts": 484687
   }
  ]
 }

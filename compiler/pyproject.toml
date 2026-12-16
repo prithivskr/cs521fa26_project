@@ -1,0 +1,13 @@
+[project]
+name = "spada-optimizer"
+version = "0.1.0"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "numpy",
+    "openai>=2,<3",
+    "pyelftools>=0.32",
+    "spada",
+]
+
+[tool.uv.sources]
+spada = { url = "https://github.com/spcl/spada/archive/984975fe02c781e956cd493bc309ec959b6b9165.tar.gz" }

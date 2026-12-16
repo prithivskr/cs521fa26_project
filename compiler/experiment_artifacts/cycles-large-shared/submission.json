@@ -1,0 +1,158 @@
+{
+  "format": "agentic.submission.v1",
+  "id": "w1.0",
+  "worker": 1,
+  "parent": null,
+  "root": "kern",
+  "revision": 35,
+  "hypothesis": "One-directional 4-phase tile exchange (a east, a west, b north, b south), then per-PE column-major ordered dot products over the 12 global k rows using local a/b and received a2/b2; bit-exact sequential accumulation of 12 Times/Plus per output.",
+  "prediction": "proves and passes validation; cycles modest (few thousand)",
+  "shape": [
+    6,
+    6,
+    6
+  ],
+  "ir_hash": "f6b1854f50235528d3733d8265f85ab968d461f577c6e97de92eaba85eae79f6",
+  "snapshot": {
+    "format": "agentic.workspace.v1",
+    "revision": 35,
+    "definitions": [
+      {
+        "name": "xy",
+        "type": "list typed_id",
+        "body": "[coord \"x\"; coord \"y\"]"
+      },
+      {
+        "name": "tile",
+        "type": "Z -> Z -> subgrid",
+        "body": "fun x y => Grid (interval x (x + 1)%Z) (interval y (y + 1)%Z)"
+      },
+      {
+        "name": "fld",
+        "type": "string -> field",
+        "body": "fun s => Field (Array (Scalar F32) [int 36]) (named s) false"
+      },
+      {
+        "name": "efld",
+        "type": "string -> field",
+        "body": "fun s => Field (Array (Scalar F32) [int 36]) (named s) true"
+      },
+      {
+        "name": "sd",
+        "type": "string -> Z -> Z -> stream_decl",
+        "body": "fun nm dx dy => StreamDecl (Stream F32 (Some (int 36))) (named nm) (Relative (int dx) (int dy) auto_route)"
+      },
+      {
+        "name": "snda",
+        "type": "string -> string -> string -> list statement",
+        "body": "fun src stm tag => [Send (var src) (var stm) (Some (named tag)); Await (named tag)]"
+      },
+      {
+        "name": "rcva",
+        "type": "string -> string -> string -> list statement",
+        "body": "fun dst stm tag => [Receive (var dst) (var stm) None]"
+      },
+      {
+        "name": "streams",
+        "type": "list stream_decl",
+        "body": "[sd \"ae0\" 1 0; sd \"ae1\" 1 0; sd \"aw0\" (Z.opp 1) 0; sd \"aw1\" (Z.opp 1) 0; sd \"bs0\" 0 1; sd \"bs1\" 0 1; sd \"bn0\" 0 (Z.opp 1); sd \"bn1\" 0 (Z.opp 1)]"
+      },
+      {
+        "name": "imod",
+        "type": "expression",
+        "body": "Binary (var \"k\") Modulo (int 6)"
+      },
+      {
+        "name": "jdiv",
+        "type": "expression",
+        "body": "Binary (var \"k\") Divide (int 6)"
+      },
+      {
+        "name": "ael",
+        "type": "string -> nat -> expression",
+        "body": "fun s kk => Slice (named s) [Binary imod Plus (int (Z.of_nat (6 * kk)))]"
+      },
+      {
+        "name": "bel",
+        "type": "string -> nat -> expression",
+        "body": "fun s kk => Slice (named s) [Binary (int (Z.of_nat kk)) Plus (Binary jdiv Times (int 6))]"
+      },
+      {
+        "name": "prd",
+        "type": "string -> string -> nat -> expression",
+        "body": "fun as_ bs_ kk => Binary (ael as_ kk) Times (bel bs_ kk)"
+      },
+      {
+        "name": "dotp",
+        "type": "string -> string -> string -> string -> expression",
+        "body": "fun fa fb sa sb => fold_left (fun acc kk => Binary acc Plus (prd (if Nat.ltb kk 6 then fa else sa) (if Nat.ltb kk 6 then fb else sb) (if Nat.ltb kk 6 then kk else kk - 6))) (seq 0 12) (Constant F32 (FloatBits 0))"
+      },
+      {
+        "name": "cmp",
+        "type": "string -> string -> string -> string -> statement",
+        "body": "fun fa fb sa sb => For [coord \"k\"] [interval 0 36] [Assign (Slice (named \"c\") [var \"k\"]) (dotp fa fb sa sb)]"
+      },
+      {
+        "name": "p1",
+        "type": "block",
+        "body": "Phase [Compute xy (tile 0 0) (snda \"a\" \"ae0\" \"s1\" ++ rcva \"a2\" \"aw0\" \"r1\" ++ snda \"b\" \"bs0\" \"s2\" ++ rcva \"b2\" \"bn0\" \"r2\"); Compute xy (tile 1 0) (rcva \"a2\" \"ae0\" \"r1\" ++ snda \"a\" \"aw0\" \"s1\" ++ snda \"b\" \"bs1\" \"s2\" ++ rcva \"b2\" \"bn1\" \"r2\"); Compute xy (tile 0 1) (snda \"a\" \"ae1\" \"s1\" ++ rcva \"a2\" \"aw1\" \"r1\" ++ rcva \"b2\" \"bs0\" \"r2\" ++ snda \"b\" \"bn0\" \"s2\"); Compute xy (tile 1 1) (rcva \"a2\" \"ae1\" \"r1\" ++ snda \"a\" \"aw1\" \"s1\" ++ rcva \"b2\" \"bs1\" \"r2\" ++ snda \"b\" \"bn1\" \"s2\")]"
+      },
+      {
+        "name": "p2",
+        "type": "block",
+        "body": "Phase [Compute xy (tile 0 0) [cmp \"a\" \"b\" \"a2\" \"b2\"]; Compute xy (tile 1 0) [cmp \"a2\" \"b\" \"a\" \"b2\"]; Compute xy (tile 0 1) [cmp \"a\" \"b2\" \"a2\" \"b\"]; Compute xy (tile 1 1) [cmp \"a2\" \"b2\" \"a\" \"b\"]]"
+      },
+      {
+        "name": "q1",
+        "type": "block",
+        "body": "Phase [Compute xy (tile 0 0) (snda \"a\" \"ae0\" \"s1\"); Compute xy (tile 0 1) (snda \"a\" \"ae1\" \"s1\"); Compute xy (tile 1 0) (rcva \"a2\" \"ae0\" \"r1\"); Compute xy (tile 1 1) (rcva \"a2\" \"ae1\" \"r1\")]"
+      },
+      {
+        "name": "q2",
+        "type": "block",
+        "body": "Phase [Compute xy (tile 1 0) (snda \"a\" \"aw0\" \"s1\"); Compute xy (tile 1 1) (snda \"a\" \"aw1\" \"s1\"); Compute xy (tile 0 0) (rcva \"a2\" \"aw0\" \"r1\"); Compute xy (tile 0 1) (rcva \"a2\" \"aw1\" \"r1\")]"
+      },
+      {
+        "name": "q3",
+        "type": "block",
+        "body": "Phase [Compute xy (tile 0 0) (snda \"b\" \"bs0\" \"s1\"); Compute xy (tile 1 0) (snda \"b\" \"bs1\" \"s1\"); Compute xy (tile 0 1) (rcva \"b2\" \"bs0\" \"r1\"); Compute xy (tile 1 1) (rcva \"b2\" \"bs1\" \"r1\")]"
+      },
+      {
+        "name": "q4",
+        "type": "block",
+        "body": "Phase [Compute xy (tile 0 1) (snda \"b\" \"bn0\" \"s1\"); Compute xy (tile 1 1) (snda \"b\" \"bn1\" \"s1\"); Compute xy (tile 0 0) (rcva \"b2\" \"bn0\" \"r1\"); Compute xy (tile 1 0) (rcva \"b2\" \"bn1\" \"r1\")]"
+      },
+      {
+        "name": "kern",
+        "type": "kernel",
+        "body": "Kernel \"mm\" [] [] [Place xy (rectangle 2 2) [efld \"a\"; efld \"b\"; efld \"c\"; fld \"a2\"; fld \"b2\"]; Dataflow xy (rectangle 2 2) streams; q1; q2; q3; q4; p2]"
+      },
+      {
+        "name": "xy2",
+        "type": "list typed_id",
+        "body": "[coord \"x\"; coord \"y\"]"
+      },
+      {
+        "name": "tile2",
+        "type": "Z -> Z -> subgrid",
+        "body": "fun x y => Grid (interval x (x + 1)%Z) (interval y (y + 1)%Z)"
+      },
+      {
+        "name": "vec",
+        "type": "string -> field",
+        "body": "fun s => Field (Array (Scalar F32) [int 4]) (named s) false"
+      },
+      {
+        "name": "cell",
+        "type": "string -> expression",
+        "body": "fun s => Slice (named s) [var \"k\"]"
+      },
+      {
+        "name": "ping",
+        "type": "kernel",
+        "body": "Kernel \"ping\" [] [] [Place xy2 (rectangle 2 1) [vec \"u\"; vec \"v\"]; Dataflow xy2 (rectangle 2 1) [StreamDecl (Stream F32 (Some (int 4))) (named \"east\") (Relative (int 1) (int 0) auto_route)]; Phase [Compute xy2 (tile2 0 0) [Send (var \"u\") (var \"east\") (Some (named \"sent\")); Await (named \"sent\")]; Compute xy2 (tile2 1 0) [Receive (var \"v\") (var \"east\") None]]]"
+      }
+    ]
+  },
+  "snapshot_sha256": "4b7ce083f9e8948d7c07b9139de9db5f120486c3a2cae51ea7f0a2cb3ddb520e"
+}

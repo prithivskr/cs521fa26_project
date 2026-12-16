@@ -37,6 +37,7 @@
         rocq.stdlib
         rocq.rocq-core.ocamlPackages.ocaml
         python
+        pkgs.uv
         pkgs.gnumake
       ];
 

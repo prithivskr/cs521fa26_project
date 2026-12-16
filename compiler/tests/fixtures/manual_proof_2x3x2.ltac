@@ -1,0 +1,96 @@
+(* Hand-written refinement proof of [Matmul.valid 2 3 2 candidate schedule]
+   for SUMMA-style kernels on the 2x2 grid, independent of MatmulChecker.
+   Test fixture only: never staged for agents.
+
+   The kernel is run once over the symbolic values [Matmul.sym]; the run
+   transfers to the reals along [interp A B S] (run_phased_hom), and each
+   output cell is closed by [ring], so any association or order of the
+   per-cell reduction is accepted. Keep the symbolic run as an explicit
+   [run_phased] term: the kernel must never compare it with [run_sym] by
+   lazy conversion. *)
+
+(* Closed boolean facts, decided by computation. *)
+assert (Top : forallb (@top_ok R _) (blocks candidate) = true) by (vm_compute; reflexivity).
+assert (Sends : forallb (fun p => match sym_tasks candidate p with
+  | Some ts => forallb (task_ok (channels candidate)) ts | None => false end) pes = true)
+  by (vm_compute; reflexivity).
+assert (InPes : forallb (fun p => existsb (fun q => if pe_dec p q then true else false) pes) schedule = true)
+  by (vm_compute; reflexivity).
+assert (Ck : SpadaDeadlock.kernel_check candidate = true) by (vm_compute; reflexivity).
+assert (Ok : match @run_phased sym _ candidate schedule (sym_initial 2 3 2 candidate)
+    (fun _ => 0%nat) (fun _ => []) with
+  | Some (ms, pc, sto) =>
+      forallb (fun p => match sym_tasks candidate p with
+        | Some ts => Nat.eqb (pc p) (List.length ts) | None => false end) pes &&
+      forallb (fun d => match sto d with [] => true | _ => false end) (channels candidate)
+  | None => false end = true) by (vm_compute; reflexivity).
+
+(* The symbolic contents of every [c] tile, computed once. *)
+let v := eval vm_compute in (match @run_phased sym _ candidate schedule
+    (sym_initial 2 3 2 candidate) (fun _ => 0%nat) (fun _ => []) with
+  | Some (ms, _, _) => map (fun p => ms p sym_c) pes | None => [] end) in
+assert (Cells : match @run_phased sym _ candidate schedule (sym_initial 2 3 2 candidate)
+    (fun _ => 0%nat) (fun _ => []) with
+  | Some (ms, _, _) => map (fun p => ms p sym_c) pes | None => [] end = v) by (vm_compute; reflexivity).
+revert Ok Cells.
+destruct (@run_phased sym _ candidate schedule (sym_initial 2 3 2 candidate) (fun _ => 0%nat) (fun _ => []))
+  as [[[ms pc] sto]|] eqn:Run; [|discriminate].
+intros Ok Cells.
+apply andb_true_iff in Ok as [Done Drain].
+rewrite forallb_forall in Done.
+rewrite forallb_forall in Drain.
+rewrite forallb_forall in Sends.
+rewrite forallb_forall in InPes.
+assert (Sched : forall p, In p schedule -> In p pes).
+{ intros p P. specialize (InPes p P). apply existsb_exists in InPes as (q & Q & E).
+  destruct (pe_dec p q); [subst q; exact Q|discriminate E]. }
+cbn [map pes] in Cells. injection Cells as C00 C10 C01 C11.
+
+(* Interface: extern f32 a, b, c of the tile sizes on every PE. *)
+split; [vm_compute; reflexivity|].
+split; [vm_compute; reflexivity|].
+split; [vm_compute; reflexivity|].
+split; [|split; [|split]].
+- intros A B S.
+  pose proof (run_phased_hom (interp A B S) (fun _ _ _ => eq_refl) (fun _ _ => eq_refl)
+    (fun _ _ _ => eq_refl) candidate schedule (sym_initial 2 3 2 candidate) (fun _ => 0%nat) (fun _ => [])
+    (initial 2 3 2 candidate A B S) (fun _ => 0%nat) (fun _ => [])) as H.
+  rewrite Run in H.
+  destruct (@run_phased _ real_ops candidate schedule (initial 2 3 2 candidate A B S) (fun _ => 0%nat) (fun _ => []))
+    as [[[ms' pc'] sto']|] eqn:Run';
+    [|exfalso; apply H; split; [apply initial_rel|split; reflexivity]].
+  specialize (H (conj (initial_rel 2 3 2 A B S candidate) (conj (fun _ => eq_refl) (fun _ => eq_refl)))).
+  destruct H as (Rm & Rp & Rs).
+  exists ms', pc', sto'. split; [reflexivity|]. split; [|split].
+  + (* Every PE ran all of its tasks; PEs outside the grid have none. *)
+    intros p. destruct (in_dec pe_dec p pes) as [P|P].
+    * pose proof (Done p P) as D. unfold sym_tasks in D.
+      pose proof (pe_program_hom (interp A B S) (fun _ _ _ => eq_refl) (fun _ _ => eq_refl)
+        (fun _ _ _ => eq_refl) candidate p) as T.
+      destruct (@pe_program sym _ candidate p) as [ts|]; [|discriminate D].
+      destruct (@pe_program _ real_ops candidate p) as [ts'|]; [|exfalso; exact T].
+      exists ts'. split; [reflexivity|]. rewrite Rp, <- (Forall2_length T). apply Nat.eqb_eq, D.
+    * exists []. split; [apply tasks_outside; [exact Top|exact P]|].
+      exact (run_phased_pc_outside candidate schedule p _ _ _ _ _ _ (fun H => P (Sched p H)) Run').
+  + (* Streams: only declared channels can hold data, and those are drained. *)
+    intros d. rewrite Rs.
+    assert (I : invs (channels candidate) sto).
+    { apply (run_phased_frame (channels candidate) candidate schedule) with (2 := fun _ _ => eq_refl) (3 := Run).
+      intros p P. apply Sched in P. specialize (Sends p P). unfold sym_tasks in Sends.
+      destruct (@pe_program sym _ candidate p) as [ts|]; [|discriminate Sends].
+      exists ts; split; [reflexivity|exact Sends]. }
+    destruct (in_dec chan_dec d (channels candidate)) as [D|D]; [|rewrite (I d D); reflexivity].
+    specialize (Drain d D). cbv beta in Drain. destruct (sto d); [reflexivity|discriminate Drain].
+  + (* Values: each cell is the dot product in R, up to ring laws. *)
+    intros p P. rewrite Rm. rewrite <- (expected_rel 2 3 2 A B S p).
+    change (named "c") with sym_c.
+    cbn [In pes] in P. destruct P as [<-|[<-|[<-|[<-|[]]]]]; rewrite ?C00, ?C10, ?C01, ?C11;
+      match goal with |- context [sym_expected ?a ?b ?c ?q] =>
+        let w := eval vm_compute in (sym_expected a b c q) in change (sym_expected a b c q) with w end;
+      cbn [map interp real_binary real_bits Z.eqb];
+      repeat (apply (f_equal2 (@cons R)); [ring|]); reflexivity.
+- intros p P. apply tasks_outside; [exact Top|exact P].
+- vm_compute; reflexivity.
+- unfold SpadaDeadlock.kernel_check in Ck.
+  destruct (SpadaDeadlock.init_state candidate) as [s0|] eqn:Init; [|discriminate Ck].
+  exists s0. split; [reflexivity|exact (SpadaDeadlock.check_deadlock_free _ Ck)].

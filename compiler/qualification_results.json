@@ -1,0 +1,2643 @@
+{
+  "what": "baseline-only workload qualification on the fixed 2x2 PE budget; no model, no agent result consulted; deep entries are non-ranking diagnostics",
+  "command": [
+    "qualify.py",
+    "--work",
+    ".work/qualify-run2",
+    "--repeats",
+    "5",
+    "--write"
+  ],
+  "frozen": {
+    "tile": [
+      6,
+      6,
+      6
+    ],
+    "kind": "weak_signal",
+    "target": "cached-split",
+    "grid": [
+      2,
+      2
+    ],
+    "repeats": 5,
+    "speed_workload": true,
+    "global_mkn": [
+      12,
+      12,
+      12
+    ],
+    "resources": {
+      "proof_peak_rss_mb": 587.5,
+      "proof_seconds_max": 35.968,
+      "build_seconds": {
+        "lower": 89.6,
+        "compile": 5.2
+      },
+      "sim_peak_rss_mb": 87.9,
+      "sim_wall_seconds_median": 3.7
+    },
+    "baseline_cycles": {
+      "median": 13817,
+      "samples": [
+        13817,
+        13815,
+        13817,
+        13817,
+        13814
+      ]
+    }
+  },
+  "controls": {
+    "tile": [
+      2,
+      3,
+      2
+    ],
+    "ok": true,
+    "controls": {
+      "baseline-split": {
+        "expect": "proved",
+        "met": true,
+        "status": "proved",
+        "gate": null
+      },
+      "cached-split": {
+        "expect": "proved",
+        "met": true,
+        "status": "proved",
+        "gate": null
+      },
+      "wrong-index": {
+        "expect": "rejected",
+        "met": true,
+        "status": "incorrect",
+        "gate": "witness"
+      },
+      "fused": {
+        "expect": "rejected",
+        "met": true,
+        "status": "incorrect",
+        "gate": "witness"
+      },
+      "reordered": {
+        "expect": "rejected",
+        "met": true,
+        "status": "incorrect",
+        "gate": "witness"
+      },
+      "crossed": {
+        "expect": "rejected",
+        "met": true,
+        "status": "unproved",
+        "gate": "ir:deadlock"
+      },
+      "scratch": {
+        "expect": "rejected",
+        "met": true,
+        "status": "incorrect",
+        "gate": "ir:uninitialized"
+      }
+    }
+  },
+  "criteria": {
+    "compatible": "at least one adapted reference proves against Matmul.valid under the frozen proof limits, builds, and matches the spec oracle bit-for-bit (NaN payloads excepted) on every evaluate.compare case: oracle.FINAL_CASES plus a fresh seed",
+    "target": "the compatible reference with the lowest median whole-job cycle_count",
+    "evaluation_seconds_max": 240.0,
+    "pe_ram_fraction_max": 0.5,
+    "kernel_share_min": 0.25,
+    "kernel_over_jitter_min": 10,
+    "repeats": 5,
+    "selection": "smallest rung above SMALL passing every gate. If none passes the signal gates (kernel_share_min, kernel_over_jitter_min), the largest rung passing the other gates, flagged weak_signal. If no larger rung has a compatible reference, no ranking workload: the most useful proved larger rung passing the resource and cost gates is reported as non-ranking. Escalation stops at the first qualifying rung, or after a rung with no compatible reference or whose compatible references all fail the resource or cost gates.",
+    "deep_diagnosis": "one inst_trace and one timestamp phase probe per compatible reference at the selected rung, on copies; never used for selection or ranking"
+  },
+  "ladder": [
+    [
+      2,
+      3,
+      2
+    ],
+    [
+      4,
+      4,
+      4
+    ],
+    [
+      6,
+      6,
+      6
+    ],
+    [
+      8,
+      8,
+      8
+    ],
+    [
+      12,
+      12,
+      12
+    ],
+    [
+      16,
+      16,
+      16
+    ]
+  ],
+  "rungs": [
+    {
+      "shape": [
+        2,
+        3,
+        2
+      ],
+      "global_mkn": [
+        4,
+        6,
+        4
+      ],
+      "macs_per_pe": 24,
+      "proof_probe": {
+        "implementations": {
+          "baseline-split": {
+            "status": "proved",
+            "proved": true,
+            "ir_hash": "e40078afe1df0b0bf05580f3656931c15ac6ca4b7535b79350571e9b91161be9",
+            "error": null,
+            "seconds": {
+              "proof": 2.918
+            }
+          },
+          "cached-split": {
+            "status": "proved",
+            "proved": true,
+            "ir_hash": "4325e6a3024af2784a8a0b09d98e0d086ee6b1d17fee5e981f114729e702f14d",
+            "error": null,
+            "seconds": {
+              "proof": 3.171
+            }
+          }
+        },
+        "wall_seconds": 11.1,
+        "peak_rss_mb": 433.7
+      },
+      "cases": [
+        "fast",
+        "cancel",
+        "subnormal",
+        "overflow",
+        "special",
+        "random:1",
+        "bits:2",
+        "random:10977119007003960191",
+        "bits:11465454396453613836"
+      ],
+      "claim": "no_candidate",
+      "fastest_compatible": "cached-split",
+      "references": {
+        "baseline-split": {
+          "status": "qualified",
+          "proved": true,
+          "validated": true,
+          "cycles": 7199,
+          "samples": [
+            7202,
+            7199,
+            7198,
+            7198,
+            7208
+          ],
+          "ir_sha256": "e40078afe1df0b0bf05580f3656931c15ac6ca4b7535b79350571e9b91161be9",
+          "cases": {
+            "fast": "ok",
+            "cancel": "ok",
+            "subnormal": "ok",
+            "overflow": "ok",
+            "special": "ok",
+            "random:1": "ok",
+            "bits:2": "ok",
+            "random:10977119007003960191": "ok",
+            "bits:11465454396453613836": "ok"
+          },
+          "seconds": {
+            "proof": 2.9,
+            "build": 6.2,
+            "simulate": 2.5
+          },
+          "fast": {
+            "launches": 5,
+            "samples_match_entry": true,
+            "cycle_count": {
+              "median": 7199,
+              "min": 7198,
+              "max": 7208
+            },
+            "pe_cycles_max": {
+              "median": 274,
+              "min": 274,
+              "max": 274
+            },
+            "pe_cycles_min_median": 253,
+            "launch_wall_seconds_median": 2.6
+          },
+          "build_seconds": {
+            "lower": 1.4,
+            "compile": 4.8
+          },
+          "target_output_abi": {
+            "name": "canonical-nan-output",
+            "version": 1,
+            "sha256": "ce30f6ec3f6ce6e31be9990603f05428e4cf8f855ed2476d22c549189a5924e9",
+            "canonical_nan": "0x7fc00000"
+          },
+          "profile": {
+            "max_pe_ram_bytes": 5106,
+            "limiting_pe": [
+              0,
+              0
+            ],
+            "max_end_address": 5120,
+            "by_class_max": {
+              "bss": 384,
+              "code": 3528,
+              "data": 170,
+              "task_table": 1024
+            },
+            "pe_cycles": {
+              "min": 253,
+              "mean": 263.5,
+              "max": 274,
+              "spread": 21,
+              "pes": 4,
+              "slowest": [
+                {
+                  "pe": [
+                    0,
+                    0
+                  ],
+                  "cycles": 274
+                },
+                {
+                  "pe": [
+                    0,
+                    1
+                  ],
+                  "cycles": 268
+                },
+                {
+                  "pe": [
+                    1,
+                    0
+                  ],
+                  "cycles": 259
+                }
+              ],
+              "note": "local TSC stop-start per PE (unsigned 48-bit); not a synchronized makespan"
+            },
+            "lowering": {
+              "csl_files": 4,
+              "colors": 4,
+              "tasks": 5,
+              "dsds": 8,
+              "place_bytes_per_pe": 124,
+              "note": "maxima over CSL tile files; SpaDA place bytes from its own lowering report"
+            }
+          }
+        },
+        "cached-split": {
+          "status": "qualified",
+          "proved": true,
+          "validated": true,
+          "cycles": 7194,
+          "samples": [
+            7194,
+            7196,
+            7197,
+            7194,
+            7194
+          ],
+          "ir_sha256": "4325e6a3024af2784a8a0b09d98e0d086ee6b1d17fee5e981f114729e702f14d",
+          "cases": {
+            "fast": "ok",
+            "cancel": "ok",
+            "subnormal": "ok",
+            "overflow": "ok",
+            "special": "ok",
+            "random:1": "ok",
+            "bits:2": "ok",
+            "random:10977119007003960191": "ok",
+            "bits:11465454396453613836": "ok"
+          },
+          "seconds": {
+            "proof": 3.0,
+            "build": 6.2,
+            "simulate": 2.6
+          },
+          "fast": {
+            "launches": 5,
+            "samples_match_entry": true,
+            "cycle_count": {
+              "median": 7194,
+              "min": 7194,
+              "max": 7197
+            },
+            "pe_cycles_max": {
+              "median": 266,
+              "min": 266,
+              "max": 266
+            },
+            "pe_cycles_min_median": 245,
+            "launch_wall_seconds_median": 2.5
+          },
+          "build_seconds": {
+            "lower": 1.5,
+            "compile": 4.8
+          },
+          "target_output_abi": {
+            "name": "canonical-nan-output",
+            "version": 1,
+            "sha256": "ce30f6ec3f6ce6e31be9990603f05428e4cf8f855ed2476d22c549189a5924e9",
+            "canonical_nan": "0x7fc00000"
+          },
+          "profile": {
+            "max_pe_ram_bytes": 5078,
+            "limiting_pe": [
+              0,
+              0
+            ],
+            "max_end_address": 5088,
+            "by_class_max": {
+              "bss": 384,
+              "code": 3500,
+              "data": 170,
+              "task_table": 1024
+            },
+            "pe_cycles": {
+              "min": 245,
+              "mean": 255.5,
+              "max": 266,
+              "spread": 21,
+              "pes": 4,
+              "slowest": [
+                {
+                  "pe": [
+                    0,
+                    0
+                  ],
+                  "cycles": 266
+                },
+                {
+                  "pe": [
+                    0,
+                    1
+                  ],
+                  "cycles": 260
+                },
+                {
+                  "pe": [
+                    1,
+                    0
+                  ],
+                  "cycles": 251
+                }
+              ],
+              "note": "local TSC stop-start per PE (unsigned 48-bit); not a synchronized makespan"
+            },
+            "lowering": {
+              "csl_files": 4,
+              "colors": 4,
+              "tasks": 5,
+              "dsds": 8,
+              "place_bytes_per_pe": 128,
+              "note": "maxima over CSL tile files; SpaDA place bytes from its own lowering report"
+            }
+          }
+        }
+      },
+      "simulation_probe": {
+        "reference": "cached-split",
+        "ok": true,
+        "status": "ok",
+        "cycles": 7201,
+        "pe_cycles_max": 266,
+        "wall_seconds": 2.3,
+        "peak_rss_mb": 87.6
+      },
+      "seconds": 107.9,
+      "verdict": {
+        "compatible": [
+          "baseline-split",
+          "cached-split"
+        ],
+        "target": "cached-split",
+        "gates": {
+          "evaluation_seconds": {
+            "value": 11.7,
+            "pass": true
+          },
+          "pe_ram": {
+            "value": 5078,
+            "pass": true
+          },
+          "kernel_share": {
+            "value": 0.037,
+            "pass": false
+          },
+          "kernel_over_jitter": {
+            "value": 88.67,
+            "pass": true
+          }
+        },
+        "qualifies": false,
+        "gates_pass": false,
+        "qualifies_without_signal": true
+      }
+    },
+    {
+      "shape": [
+        4,
+        4,
+        4
+      ],
+      "global_mkn": [
+        8,
+        8,
+        8
+      ],
+      "macs_per_pe": 128,
+      "proof_probe": {
+        "implementations": {
+          "baseline-split": {
+            "status": "proved",
+            "proved": true,
+            "ir_hash": "ba227a6fdfccad853a742e3e2d2c5c65505908c80a84245e7f86bc695aa86eac",
+            "error": null,
+            "seconds": {
+              "proof": 7.285
+            }
+          },
+          "cached-split": {
+            "status": "proved",
+            "proved": true,
+            "ir_hash": "7109f099f078e0971da53d4b6d25aa3510682d9aa0dc2b4d7bfb88bff05e2981",
+            "error": null,
+            "seconds": {
+              "proof": 8.332
+            }
+          }
+        },
+        "wall_seconds": 21.5,
+        "peak_rss_mb": 470.6
+      },
+      "cases": [
+        "fast",
+        "cancel",
+        "subnormal",
+        "overflow",
+        "special",
+        "random:1",
+        "bits:2",
+        "random:7079288255133467600",
+        "bits:14789325400929265896"
+      ],
+      "claim": "no_candidate",
+      "fastest_compatible": "cached-split",
+      "references": {
+        "baseline-split": {
+          "status": "qualified",
+          "proved": true,
+          "validated": true,
+          "cycles": 9528,
+          "samples": [
+            9528,
+            9538,
+            9536,
+            9528,
+            9528
+          ],
+          "ir_sha256": "ba227a6fdfccad853a742e3e2d2c5c65505908c80a84245e7f86bc695aa86eac",
+          "cases": {
+            "fast": "ok",
+            "cancel": "ok",
+            "subnormal": "ok",
+            "overflow": "ok",
+            "special": "ok",
+            "random:1": "ok",
+            "bits:2": "ok",
+            "random:7079288255133467600": "ok",
+            "bits:14789325400929265896": "ok"
+          },
+          "seconds": {
+            "proof": 7.9,
+            "build": 14.9,
+            "simulate": 2.9
+          },
+          "fast": {
+            "launches": 5,
+            "samples_match_entry": true,
+            "cycle_count": {
+              "median": 9528,
+              "min": 9528,
+              "max": 9538
+            },
+            "pe_cycles_max": {
+              "median": 1122,
+              "min": 1122,
+              "max": 1122
+            },
+            "pe_cycles_min_median": 1104,
+            "launch_wall_seconds_median": 2.6
+          },
+          "build_seconds": {
+            "lower": 10.0,
+            "compile": 4.9
+          },
+          "target_output_abi": {
+            "name": "canonical-nan-output",
+            "version": 1,
+            "sha256": "ce30f6ec3f6ce6e31be9990603f05428e4cf8f855ed2476d22c549189a5924e9",
+            "canonical_nan": "0x7fc00000"
+          },
+          "profile": {
+            "max_pe_ram_bytes": 7930,
+            "limiting_pe": [
+              0,
+              0
+            ],
+            "max_end_address": 7936,
+            "by_class_max": {
+              "bss": 592,
+              "code": 6144,
+              "data": 170,
+              "task_table": 1024
+            },
+            "pe_cycles": {
+              "min": 1104,
+              "mean": 1113.0,
+              "max": 1122,
+              "spread": 18,
+              "pes": 4,
+              "slowest": [
+                {
+                  "pe": [
+                    0,
+                    0
+                  ],
+                  "cycles": 1122
+                },
+                {
+                  "pe": [
+                    0,
+                    1
+                  ],
+                  "cycles": 1116
+                },
+                {
+                  "pe": [
+                    1,
+                    0
+                  ],
+                  "cycles": 1110
+                }
+              ],
+              "note": "local TSC stop-start per PE (unsigned 48-bit); not a synchronized makespan"
+            },
+            "lowering": {
+              "csl_files": 4,
+              "colors": 4,
+              "tasks": 5,
+              "dsds": 8,
+              "place_bytes_per_pe": 332,
+              "note": "maxima over CSL tile files; SpaDA place bytes from its own lowering report"
+            }
+          }
+        },
+        "cached-split": {
+          "status": "qualified",
+          "proved": true,
+          "validated": true,
+          "cycles": 9376,
+          "samples": [
+            9375,
+            9378,
+            9372,
+            9376,
+            9378
+          ],
+          "ir_sha256": "7109f099f078e0971da53d4b6d25aa3510682d9aa0dc2b4d7bfb88bff05e2981",
+          "cases": {
+            "fast": "ok",
+            "cancel": "ok",
+            "subnormal": "ok",
+            "overflow": "ok",
+            "special": "ok",
+            "random:1": "ok",
+            "bits:2": "ok",
+            "random:7079288255133467600": "ok",
+            "bits:14789325400929265896": "ok"
+          },
+          "seconds": {
+            "proof": 8.7,
+            "build": 17.4,
+            "simulate": 2.9
+          },
+          "fast": {
+            "launches": 5,
+            "samples_match_entry": true,
+            "cycle_count": {
+              "median": 9376,
+              "min": 9372,
+              "max": 9378
+            },
+            "pe_cycles_max": {
+              "median": 965,
+              "min": 965,
+              "max": 965
+            },
+            "pe_cycles_min_median": 947,
+            "launch_wall_seconds_median": 2.7
+          },
+          "build_seconds": {
+            "lower": 12.4,
+            "compile": 4.9
+          },
+          "target_output_abi": {
+            "name": "canonical-nan-output",
+            "version": 1,
+            "sha256": "ce30f6ec3f6ce6e31be9990603f05428e4cf8f855ed2476d22c549189a5924e9",
+            "canonical_nan": "0x7fc00000"
+          },
+          "profile": {
+            "max_pe_ram_bytes": 7302,
+            "limiting_pe": [
+              0,
+              0
+            ],
+            "max_end_address": 7312,
+            "by_class_max": {
+              "bss": 592,
+              "code": 5516,
+              "data": 170,
+              "task_table": 1024
+            },
+            "pe_cycles": {
+              "min": 947,
+              "mean": 956.0,
+              "max": 965,
+              "spread": 18,
+              "pes": 4,
+              "slowest": [
+                {
+                  "pe": [
+                    0,
+                    0
+                  ],
+                  "cycles": 965
+                },
+                {
+                  "pe": [
+                    0,
+                    1
+                  ],
+                  "cycles": 959
+                },
+                {
+                  "pe": [
+                    1,
+                    0
+                  ],
+                  "cycles": 953
+                }
+              ],
+              "note": "local TSC stop-start per PE (unsigned 48-bit); not a synchronized makespan"
+            },
+            "lowering": {
+              "csl_files": 4,
+              "colors": 4,
+              "tasks": 5,
+              "dsds": 8,
+              "place_bytes_per_pe": 336,
+              "note": "maxima over CSL tile files; SpaDA place bytes from its own lowering report"
+            }
+          }
+        }
+      },
+      "simulation_probe": {
+        "reference": "cached-split",
+        "ok": true,
+        "status": "ok",
+        "cycles": 9369,
+        "pe_cycles_max": 965,
+        "wall_seconds": 3.0,
+        "peak_rss_mb": 87.7
+      },
+      "seconds": 158.5,
+      "verdict": {
+        "compatible": [
+          "baseline-split",
+          "cached-split"
+        ],
+        "target": "cached-split",
+        "gates": {
+          "evaluation_seconds": {
+            "value": 28.799999999999997,
+            "pass": true
+          },
+          "pe_ram": {
+            "value": 7302,
+            "pass": true
+          },
+          "kernel_share": {
+            "value": 0.1029,
+            "pass": false
+          },
+          "kernel_over_jitter": {
+            "value": 160.83,
+            "pass": true
+          }
+        },
+        "qualifies": false,
+        "gates_pass": false,
+        "qualifies_without_signal": true
+      }
+    },
+    {
+      "shape": [
+        6,
+        6,
+        6
+      ],
+      "global_mkn": [
+        12,
+        12,
+        12
+      ],
+      "macs_per_pe": 432,
+      "proof_probe": {
+        "implementations": {
+          "baseline-split": {
+            "status": "proved",
+            "proved": true,
+            "ir_hash": "497554e04e21ee6c61acfe753686ef1cf69fa73a13d0c4b40e0a8760a54ed55f",
+            "error": null,
+            "seconds": {
+              "proof": 27.525
+            }
+          },
+          "cached-split": {
+            "status": "proved",
+            "proved": true,
+            "ir_hash": "eab81ecb9a4f0f5a00ea64953bb6aed8305aa867d22babd3ed956b663d3ac799",
+            "error": null,
+            "seconds": {
+              "proof": 35.968
+            }
+          }
+        },
+        "wall_seconds": 72.6,
+        "peak_rss_mb": 587.5
+      },
+      "cases": [
+        "fast",
+        "cancel",
+        "subnormal",
+        "overflow",
+        "special",
+        "random:1",
+        "bits:2",
+        "random:17096779223384204623",
+        "bits:16921865192223160856"
+      ],
+      "claim": "no_candidate",
+      "fastest_compatible": "cached-split",
+      "references": {
+        "baseline-split": {
+          "status": "qualified",
+          "proved": true,
+          "validated": true,
+          "cycles": 14545,
+          "samples": [
+            14544,
+            14545,
+            14554,
+            14550,
+            14540
+          ],
+          "ir_sha256": "497554e04e21ee6c61acfe753686ef1cf69fa73a13d0c4b40e0a8760a54ed55f",
+          "cases": {
+            "fast": "ok",
+            "cancel": "ok",
+            "subnormal": "ok",
+            "overflow": "ok",
+            "special": "ok",
+            "random:1": "ok",
+            "bits:2": "ok",
+            "random:17096779223384204623": "ok",
+            "bits:16921865192223160856": "ok"
+          },
+          "seconds": {
+            "proof": 27.0,
+            "build": 80.3,
+            "simulate": 3.6
+          },
+          "fast": {
+            "launches": 5,
+            "samples_match_entry": true,
+            "cycle_count": {
+              "median": 14545,
+              "min": 14540,
+              "max": 14554
+            },
+            "pe_cycles_max": {
+              "median": 3978,
+              "min": 3978,
+              "max": 3978
+            },
+            "pe_cycles_min_median": 3960,
+            "launch_wall_seconds_median": 3.8
+          },
+          "build_seconds": {
+            "lower": 74.7,
+            "compile": 5.6
+          },
+          "target_output_abi": {
+            "name": "canonical-nan-output",
+            "version": 1,
+            "sha256": "ce30f6ec3f6ce6e31be9990603f05428e4cf8f855ed2476d22c549189a5924e9",
+            "canonical_nan": "0x7fc00000"
+          },
+          "profile": {
+            "max_pe_ram_bytes": 15026,
+            "limiting_pe": [
+              0,
+              0
+            ],
+            "max_end_address": 15040,
+            "by_class_max": {
+              "bss": 992,
+              "code": 12840,
+              "data": 170,
+              "task_table": 1024
+            },
+            "pe_cycles": {
+              "min": 3960,
+              "mean": 3969.0,
+              "max": 3978,
+              "spread": 18,
+              "pes": 4,
+              "slowest": [
+                {
+                  "pe": [
+                    0,
+                    0
+                  ],
+                  "cycles": 3978
+                },
+                {
+                  "pe": [
+                    0,
+                    1
+                  ],
+                  "cycles": 3972
+                },
+                {
+                  "pe": [
+                    1,
+                    0
+                  ],
+                  "cycles": 3966
+                }
+              ],
+              "note": "local TSC stop-start per PE (unsigned 48-bit); not a synchronized makespan"
+            },
+            "lowering": {
+              "csl_files": 4,
+              "colors": 4,
+              "tasks": 5,
+              "dsds": 8,
+              "place_bytes_per_pe": 732,
+              "note": "maxima over CSL tile files; SpaDA place bytes from its own lowering report"
+            }
+          }
+        },
+        "cached-split": {
+          "status": "qualified",
+          "proved": true,
+          "validated": true,
+          "cycles": 13817,
+          "samples": [
+            13817,
+            13815,
+            13817,
+            13817,
+            13814
+          ],
+          "ir_sha256": "eab81ecb9a4f0f5a00ea64953bb6aed8305aa867d22babd3ed956b663d3ac799",
+          "cases": {
+            "fast": "ok",
+            "cancel": "ok",
+            "subnormal": "ok",
+            "overflow": "ok",
+            "special": "ok",
+            "random:1": "ok",
+            "bits:2": "ok",
+            "random:17096779223384204623": "ok",
+            "bits:16921865192223160856": "ok"
+          },
+          "seconds": {
+            "proof": 34.9,
+            "build": 94.9,
+            "simulate": 3.7
+          },
+          "fast": {
+            "launches": 5,
+            "samples_match_entry": true,
+            "cycle_count": {
+              "median": 13817,
+              "min": 13814,
+              "max": 13817
+            },
+            "pe_cycles_max": {
+              "median": 3249,
+              "min": 3249,
+              "max": 3249
+            },
+            "pe_cycles_min_median": 3231,
+            "launch_wall_seconds_median": 3.7
+          },
+          "build_seconds": {
+            "lower": 89.6,
+            "compile": 5.2
+          },
+          "target_output_abi": {
+            "name": "canonical-nan-output",
+            "version": 1,
+            "sha256": "ce30f6ec3f6ce6e31be9990603f05428e4cf8f855ed2476d22c549189a5924e9",
+            "canonical_nan": "0x7fc00000"
+          },
+          "profile": {
+            "max_pe_ram_bytes": 12182,
+            "limiting_pe": [
+              0,
+              0
+            ],
+            "max_end_address": 12192,
+            "by_class_max": {
+              "bss": 992,
+              "code": 9996,
+              "data": 170,
+              "task_table": 1024
+            },
+            "pe_cycles": {
+              "min": 3231,
+              "mean": 3240.0,
+              "max": 3249,
+              "spread": 18,
+              "pes": 4,
+              "slowest": [
+                {
+                  "pe": [
+                    0,
+                    0
+                  ],
+                  "cycles": 3249
+                },
+                {
+                  "pe": [
+                    0,
+                    1
+                  ],
+                  "cycles": 3243
+                },
+                {
+                  "pe": [
+                    1,
+                    0
+                  ],
+                  "cycles": 3237
+                }
+              ],
+              "note": "local TSC stop-start per PE (unsigned 48-bit); not a synchronized makespan"
+            },
+            "lowering": {
+              "csl_files": 4,
+              "colors": 4,
+              "tasks": 5,
+              "dsds": 8,
+              "place_bytes_per_pe": 736,
+              "note": "maxima over CSL tile files; SpaDA place bytes from its own lowering report"
+            }
+          }
+        }
+      },
+      "simulation_probe": {
+        "reference": "cached-split",
+        "ok": true,
+        "status": "ok",
+        "cycles": 13815,
+        "pe_cycles_max": 3249,
+        "wall_seconds": 3.7,
+        "peak_rss_mb": 87.9
+      },
+      "seconds": 426.9,
+      "verdict": {
+        "compatible": [
+          "baseline-split",
+          "cached-split"
+        ],
+        "target": "cached-split",
+        "gates": {
+          "evaluation_seconds": {
+            "value": 133.5,
+            "pass": true
+          },
+          "pe_ram": {
+            "value": 12182,
+            "pass": true
+          },
+          "kernel_share": {
+            "value": 0.2351,
+            "pass": false
+          },
+          "kernel_over_jitter": {
+            "value": 1083.0,
+            "pass": true
+          }
+        },
+        "qualifies": false,
+        "gates_pass": false,
+        "qualifies_without_signal": true
+      }
+    },
+    {
+      "shape": [
+        8,
+        8,
+        8
+      ],
+      "global_mkn": [
+        16,
+        16,
+        16
+      ],
+      "macs_per_pe": 1024,
+      "proof_probe": {
+        "implementations": {
+          "baseline-split": {
+            "status": "proved",
+            "proved": true,
+            "ir_hash": "c9b402c5bf65c75091a94046127a95b4bf6f45a55f5ad80c02729454d388b1ba",
+            "error": null,
+            "seconds": {
+              "proof": 87.901
+            }
+          },
+          "cached-split": {
+            "status": "proved",
+            "proved": true,
+            "ir_hash": "59302ec1adb1af2df890342ebb72115f0961e0b596a4f7df1321aff969ff0431",
+            "error": null,
+            "seconds": {
+              "proof": 124.732
+            }
+          }
+        },
+        "wall_seconds": 227.1,
+        "peak_rss_mb": 819.1
+      },
+      "cases": [
+        "fast",
+        "cancel",
+        "subnormal",
+        "overflow",
+        "special",
+        "random:1",
+        "bits:2",
+        "random:3676072909225784803",
+        "bits:1895545082994939087"
+      ],
+      "claim": "no_candidate",
+      "fastest_compatible": null,
+      "references": {
+        "baseline-split": {
+          "status": "build_failed",
+          "proved": true,
+          "validated": false,
+          "cycles": null,
+          "samples": null,
+          "ir_sha256": "c9b402c5bf65c75091a94046127a95b4bf6f45a55f5ad80c02729454d388b1ba",
+          "error": "lower: timed out after 300.0s: ",
+          "cases": {},
+          "seconds": {
+            "proof": 89.0,
+            "build": 300.2
+          },
+          "build_seconds": {
+            "lower": 300.1
+          },
+          "target_output_abi": {}
+        },
+        "cached-split": {
+          "status": "build_failed",
+          "proved": true,
+          "validated": false,
+          "cycles": null,
+          "samples": null,
+          "ir_sha256": "59302ec1adb1af2df890342ebb72115f0961e0b596a4f7df1321aff969ff0431",
+          "error": "lower: timed out after 300.0s: ",
+          "cases": {},
+          "seconds": {
+            "proof": 124.7,
+            "build": 300.2
+          },
+          "build_seconds": {
+            "lower": 300.1
+          },
+          "target_output_abi": {}
+        }
+      },
+      "seconds": 1056.4,
+      "verdict": {
+        "compatible": [],
+        "target": null,
+        "reason": "no compatible reference",
+        "qualifies": false,
+        "qualifies_without_signal": false
+      }
+    }
+  ],
+  "selection": {
+    "shape": [
+      6,
+      6,
+      6
+    ],
+    "kind": "weak_signal",
+    "target": "cached-split"
+  },
+  "environment": {
+    "python": "3.13.18",
+    "rocq": "The Rocq Prover, version 9.1.1\ncompiled with OCaml 4.14.5",
+    "uv_lock_sha256": "f9595288da693023b6f89db65234ec7f294e2c4aa9ccda1c40144be50cfe276b",
+    "proof_limits": {
+      "seconds": 600,
+      "memory_bytes": 8589934592
+    },
+    "sdk": "cerebras-sdk-2.10.1",
+    "arch": "wse3",
+    "grid": [
+      2,
+      2
+    ],
+    "fabric_dims": [
+      9,
+      4
+    ],
+    "fabric_offsets": [
+      4,
+      1
+    ],
+    "sim_threads": 5,
+    "lowering": {
+      "disable_benchmarking": false,
+      "disable_asynchronous": false,
+      "disable_dsd": false,
+      "task_fusion": true,
+      "copy_elision": true,
+      "prune_memory": true,
+      "task_id_recycling": true,
+      "close_elision": true,
+      "disable_switching": false
+    }
+  },
+  "seconds": 1840.3,
+  "deep": {
+    "ranking": false,
+    "shape": [
+      6,
+      6,
+      6
+    ],
+    "findings": {
+      "baseline-split": {
+        "exec": {
+          "region": "exec:kernel",
+          "launches": 1,
+          "seconds": 5.7,
+          "finding": {
+            "question": "exec",
+            "target": "kernel",
+            "region": "exec:kernel",
+            "cached": false,
+            "attribution": "kernel",
+            "attribution_basis": "whole kernel",
+            "pes": [
+              [
+                0,
+                0
+              ],
+              [
+                1,
+                0
+              ],
+              [
+                0,
+                1
+              ],
+              [
+                1,
+                1
+              ]
+            ],
+            "launches": 1,
+            "findings": [
+              {
+                "region": "pe:0,0",
+                "attribution": "pe",
+                "observed": {
+                  "window_cycles": 3981,
+                  "busy_cycles": 3102,
+                  "idle_cycles": 879,
+                  "untraced_cycles": 0,
+                  "issued_instructions": 3009,
+                  "executed_elements": 3122,
+                  "mix_issued": {
+                    "load": 931,
+                    "store": 620,
+                    "integer": 471,
+                    "fmul": 432,
+                    "fadd": 432,
+                    "control": 86,
+                    "fmov": 33,
+                    "dsd_setup": 8
+                  },
+                  "vector_instructions": 8,
+                  "vector_elements": 288,
+                  "dsd_setup_instructions": 8,
+                  "simd_units": {
+                    "U0": 3110,
+                    "U1": 4,
+                    "U2": 4,
+                    "U3": 4
+                  },
+                  "fp_flags": {
+                    "x": 45
+                  },
+                  "functions": [
+                    {
+                      "name": "task_slot_4",
+                      "issued": 1778,
+                      "elements": 1743,
+                      "busy_cycles": 1743
+                    },
+                    {
+                      "name": "task_slot_2",
+                      "issued": 1218,
+                      "elements": 1254,
+                      "busy_cycles": 1252
+                    },
+                    {
+                      "name": "task_slot_3",
+                      "issued": 4,
+                      "elements": 40,
+                      "busy_cycles": 38
+                    },
+                    {
+                      "name": "task_slot_0",
+                      "issued": 4,
+                      "elements": 40,
+                      "busy_cycles": 32
+                    },
+                    {
+                      "name": "task_slot_1",
+                      "issued": 4,
+                      "elements": 40,
+                      "busy_cycles": 32
+                    }
+                  ],
+                  "longest_idle_runs": [
+                    {
+                      "cycles": [
+                        5975,
+                        5997
+                      ],
+                      "length": 23,
+                      "after": "task_slot_2",
+                      "before": "task_slot_2"
+                    },
+                    {
+                      "cycles": [
+                        6040,
+                        6061
+                      ],
+                      "length": 22,
+                      "after": "task_slot_3",
+                      "before": "task_slot_3"
+                    },
+                    {
+                      "cycles": [
+                        4457,
+                        4461
+                      ],
+                      "length": 5,
+                      "after": "task_slot_0",
+                      "before": "task_slot_0"
+                    }
+                  ]
+                },
+                "inferred": "22% of this PE's user-task window is explicit IDLE; task_slot_4 occupies the most busy cycles (1743)",
+                "next_probe": "wait:pe:0,0 to check whether the 23-cycle idle run before task_slot_2 ends at an arrival"
+              },
+              {
+                "region": "pe:0,1",
+                "attribution": "pe",
+                "observed": {
+                  "window_cycles": 3975,
+                  "busy_cycles": 3102,
+                  "idle_cycles": 873,
+                  "untraced_cycles": 0,
+                  "issued_instructions": 3009,
+                  "executed_elements": 3122,
+                  "mix_issued": {
+                    "load": 931,
+                    "store": 620,
+                    "integer": 471,
+                    "fmul": 432,
+                    "fadd": 432,
+                    "control": 86,
+                    "fmov": 33,
+                    "dsd_setup": 8
+                  },
+                  "vector_instructions": 8,
+                  "vector_elements": 288,
+                  "dsd_setup_instructions": 8,
+                  "simd_units": {
+                    "U0": 3110,
+                    "U1": 4,
+                    "U2": 4,
+                    "U3": 4
+                  },
+                  "fp_flags": {
+                    "x": 40
+                  },
+                  "functions": [
+                    {
+                      "name": "task_slot_4",
+                      "issued": 1778,
+                      "elements": 1743,
+                      "busy_cycles": 1743
+                    },
+                    {
+                      "name": "task_slot_2",
+                      "issued": 1218,
+                      "elements": 1254,
+                      "busy_cycles": 1252
+                    },
+                    {
+                      "name": "task_slot_1",
+                      "issued": 4,
+                      "elements": 40,
+                      "busy_cycles": 38
+                    },
+                    {
+                      "name": "task_slot_0",
+                      "issued": 4,
+                      "elements": 40,
+                      "busy_cycles": 32
+                    },
+                    {
+                      "name": "task_slot_3",
+                      "issued": 4,
+                      "elements": 40,
+                      "busy_cycles": 32
+                    }
+                  ],
+                  "longest_idle_runs": [
+                    {
+                      "cycles": [
+                        5985,
+                        6007
+                      ],
+                      "length": 23,
+                      "after": "task_slot_2",
+                      "before": "task_slot_2"
+                    },
+                    {
+                      "cycles": [
+                        4492,
+                        4507
+                      ],
+                      "length": 16,
+                      "after": "task_slot_1",
+                      "before": "task_slot_1"
+                    },
+                    {
+                      "cycles": [
+                        4453,
+                        4457
+                      ],
+                      "length": 5,
+                      "after": "task_slot_0",
+                      "before": "task_slot_0"
+                    }
+                  ]
+                },
+                "inferred": "22% of this PE's user-task window is explicit IDLE; task_slot_4 occupies the most busy cycles (1743)",
+                "next_probe": "wait:pe:0,1 to check whether the 23-cycle idle run before task_slot_2 ends at an arrival"
+              },
+              {
+                "region": "pe:1,0",
+                "attribution": "pe",
+                "observed": {
+                  "window_cycles": 3969,
+                  "busy_cycles": 3102,
+                  "idle_cycles": 867,
+                  "untraced_cycles": 0,
+                  "issued_instructions": 3009,
+                  "executed_elements": 3122,
+                  "mix_issued": {
+                    "load": 931,
+                    "store": 620,
+                    "integer": 471,
+                    "fmul": 432,
+                    "fadd": 432,
+                    "control": 86,
+                    "fmov": 34,
+                    "dsd_setup": 8
+                  },
+                  "vector_instructions": 9,
+                  "vector_elements": 324,
+                  "dsd_setup_instructions": 8,
+                  "simd_units": {
+                    "U0": 3110,
+                    "U1": 4,
+                    "U2": 4,
+                    "U3": 4
+                  },
+                  "fp_flags": {
+                    "x": 54
+                  },
+                  "functions": [
+                    {
+                      "name": "task_slot_4",
+                      "issued": 1778,
+                      "elements": 1743,
+                      "busy_cycles": 1743
+                    },
+                    {
+                      "name": "task_slot_2",
+                      "issued": 1218,
+                      "elements": 1254,
+                      "busy_cycles": 1246
+                    },
+                    {
+                      "name": "task_slot_0",
+                      "issued": 5,
+                      "elements": 40,
+                      "busy_cycles": 38
+                    },
+                    {
+                      "name": "task_slot_3",
+                      "issued": 4,
+                      "elements": 40,
+                      "busy_cycles": 38
+                    },
+                    {
+                      "name": "task_slot_1",
+                      "issued": 4,
+                      "elements": 40,
+                      "busy_cycles": 32
+                    }
+                  ],
+                  "longest_idle_runs": [
+                    {
+                      "cycles": [
+                        6030,
+                        6051
+                      ],
+                      "length": 22,
+                      "after": "task_slot_3",
+                      "before": "task_slot_3"
+                    },
+                    {
+                      "cycles": [
+                        4454,
+                        4463
+                      ],
+                      "length": 10,
+                      "after": "task_slot_0",
+                      "before": "task_slot_0"
+                    },
+                    {
+                      "cycles": [
+                        4512,
+                        4516
+                      ],
+                      "length": 5,
+                      "after": "task_slot_1",
+                      "before": "task_slot_1"
+                    }
+                  ]
+                },
+                "inferred": "22% of this PE's user-task window is explicit IDLE; task_slot_4 occupies the most busy cycles (1743)",
+                "next_probe": "wait:pe:1,0 to check whether the 22-cycle idle run before task_slot_3 ends at an arrival"
+              },
+              {
+                "region": "pe:1,1",
+                "attribution": "pe",
+                "observed": {
+                  "window_cycles": 3963,
+                  "busy_cycles": 3102,
+                  "idle_cycles": 861,
+                  "untraced_cycles": 0,
+                  "issued_instructions": 3009,
+                  "executed_elements": 3122,
+                  "mix_issued": {
+                    "load": 931,
+                    "store": 620,
+                    "integer": 471,
+                    "fmul": 432,
+                    "fadd": 432,
+                    "control": 86,
+                    "fmov": 34,
+                    "dsd_setup": 8
+                  },
+                  "vector_instructions": 9,
+                  "vector_elements": 324,
+                  "dsd_setup_instructions": 8,
+                  "simd_units": {
+                    "U0": 3110,
+                    "U1": 4,
+                    "U2": 4,
+                    "U3": 4
+                  },
+                  "fp_flags": {
+                    "x": 51
+                  },
+                  "functions": [
+                    {
+                      "name": "task_slot_4",
+                      "issued": 1778,
+                      "elements": 1743,
+                      "busy_cycles": 1743
+                    },
+                    {
+                      "name": "task_slot_2",
+                      "issued": 1218,
+                      "elements": 1254,
+                      "busy_cycles": 1246
+                    },
+                    {
+                      "name": "task_slot_0",
+                      "issued": 5,
+                      "elements": 40,
+                      "busy_cycles": 38
+                    },
+                    {
+                      "name": "task_slot_1",
+                      "issued": 4,
+                      "elements": 40,
+                      "busy_cycles": 38
+                    },
+                    {
+                      "name": "task_slot_3",
+                      "issued": 4,
+                      "elements": 40,
+                      "busy_cycles": 32
+                    }
+                  ],
+                  "longest_idle_runs": [
+                    {
+                      "cycles": [
+                        4503,
+                        4518
+                      ],
+                      "length": 16,
+                      "after": "task_slot_1",
+                      "before": "task_slot_1"
+                    },
+                    {
+                      "cycles": [
+                        4450,
+                        4459
+                      ],
+                      "length": 10,
+                      "after": "task_slot_0",
+                      "before": "task_slot_0"
+                    },
+                    {
+                      "cycles": [
+                        6001,
+                        6005
+                      ],
+                      "length": 5,
+                      "after": "task_slot_2",
+                      "before": "task_slot_2"
+                    }
+                  ]
+                },
+                "inferred": "22% of this PE's user-task window is explicit IDLE; task_slot_4 occupies the most busy cycles (1743)",
+                "next_probe": "wait:pe:1,1 to check whether the 16-cycle idle run before task_slot_1 ends at an arrival"
+              }
+            ],
+            "uncertainty": [
+              "window = first issue to last execution of non-runtime code on each PE (launch function inlined into the runtime is excluded)",
+              "memory instructions do not establish bytes moved; instruction classes come from mnemonics"
+            ],
+            "coverage": {
+              "complete": true,
+              "bytes_read": 26825781,
+              "log_bytes": 26825781,
+              "malformed_lines": 0,
+              "pes_analyzed": 4,
+              "pes_without_trace": 0
+            },
+            "determinism": {
+              "checked": true,
+              "pe_cycles_equal": true,
+              "max_abs_pe_cycle_difference": 0,
+              "note": "per-PE TSC of the replay vs the latest clean fast run"
+            },
+            "run": {
+              "ok": true,
+              "status": "ok",
+              "errors": [],
+              "cycles": 14537
+            }
+          }
+        },
+        "time": {
+          "region": "time:kernel",
+          "launches": 1,
+          "seconds": 14.6,
+          "finding": {
+            "question": "time",
+            "target": "kernel",
+            "region": "time:kernel",
+            "cached": false,
+            "attribution": "kernel",
+            "attribution_basis": "whole kernel",
+            "pes": [
+              [
+                0,
+                0
+              ],
+              [
+                1,
+                0
+              ],
+              [
+                0,
+                1
+              ],
+              [
+                1,
+                1
+              ]
+            ],
+            "launches": 1,
+            "findings": [
+              {
+                "region": "pe:1,0",
+                "attribution": "task",
+                "observed": {
+                  "instrumented_cycles": 4407,
+                  "clean_cycles": 3966,
+                  "mark_cost_cycles": 38,
+                  "tasks": [
+                    {
+                      "task": "task_slot_4",
+                      "runs": 1,
+                      "raw": 2351,
+                      "corrected": 2313
+                    },
+                    {
+                      "task": "task_slot_2",
+                      "runs": 1,
+                      "raw": 1487,
+                      "corrected": 1449
+                    },
+                    {
+                      "task": "task_slot_1",
+                      "runs": 1,
+                      "raw": 51,
+                      "corrected": 13
+                    },
+                    {
+                      "task": "task_slot_3",
+                      "runs": 1,
+                      "raw": 50,
+                      "corrected": 12
+                    },
+                    {
+                      "task": "task_slot_0",
+                      "runs": 1,
+                      "raw": 49,
+                      "corrected": 11
+                    }
+                  ],
+                  "between_tasks_corrected": 62,
+                  "largest_gap": {
+                    "after": "task_slot_1",
+                    "before": "task_slot_2",
+                    "corrected": 16
+                  },
+                  "instrumented_task_share": 0.862
+                },
+                "inferred": "task_slot_4 has the largest corrected task time on this PE (2313 cycles)",
+                "next_probe": "exec:task:task_slot_4 to see the instruction mix behind this interval"
+              },
+              {
+                "region": "pe:0,0",
+                "attribution": "task",
+                "observed": {
+                  "instrumented_cycles": 4406,
+                  "clean_cycles": 3978,
+                  "mark_cost_cycles": 38,
+                  "tasks": [
+                    {
+                      "task": "task_slot_4",
+                      "runs": 1,
+                      "raw": 2351,
+                      "corrected": 2313
+                    },
+                    {
+                      "task": "task_slot_2",
+                      "runs": 1,
+                      "raw": 1482,
+                      "corrected": 1444
+                    },
+                    {
+                      "task": "task_slot_0",
+                      "runs": 1,
+                      "raw": 51,
+                      "corrected": 13
+                    },
+                    {
+                      "task": "task_slot_1",
+                      "runs": 1,
+                      "raw": 51,
+                      "corrected": 13
+                    },
+                    {
+                      "task": "task_slot_3",
+                      "runs": 1,
+                      "raw": 50,
+                      "corrected": 12
+                    }
+                  ],
+                  "between_tasks_corrected": 64,
+                  "largest_gap": {
+                    "after": "task_slot_2",
+                    "before": "task_slot_3",
+                    "corrected": 18
+                  },
+                  "instrumented_task_share": 0.861
+                },
+                "inferred": "task_slot_4 has the largest corrected task time on this PE (2313 cycles)",
+                "next_probe": "exec:task:task_slot_4 to see the instruction mix behind this interval"
+              },
+              {
+                "region": "pe:1,1",
+                "attribution": "task",
+                "observed": {
+                  "instrumented_cycles": 4406,
+                  "clean_cycles": 3960,
+                  "mark_cost_cycles": 38,
+                  "tasks": [
+                    {
+                      "task": "task_slot_4",
+                      "runs": 1,
+                      "raw": 2351,
+                      "corrected": 2313
+                    },
+                    {
+                      "task": "task_slot_2",
+                      "runs": 1,
+                      "raw": 1487,
+                      "corrected": 1449
+                    },
+                    {
+                      "task": "task_slot_3",
+                      "runs": 1,
+                      "raw": 51,
+                      "corrected": 13
+                    },
+                    {
+                      "task": "task_slot_0",
+                      "runs": 1,
+                      "raw": 49,
+                      "corrected": 11
+                    },
+                    {
+                      "task": "task_slot_1",
+                      "runs": 1,
+                      "raw": 43,
+                      "corrected": 5
+                    }
+                  ],
+                  "between_tasks_corrected": 68,
+                  "largest_gap": {
+                    "after": "task_slot_1",
+                    "before": "task_slot_2",
+                    "corrected": 25
+                  },
+                  "instrumented_task_share": 0.86
+                },
+                "inferred": "task_slot_4 has the largest corrected task time on this PE (2313 cycles)",
+                "next_probe": "exec:task:task_slot_4 to see the instruction mix behind this interval"
+              },
+              {
+                "region": "pe:0,1",
+                "attribution": "task",
+                "observed": {
+                  "instrumented_cycles": 4405,
+                  "clean_cycles": 3972,
+                  "mark_cost_cycles": 38,
+                  "tasks": [
+                    {
+                      "task": "task_slot_4",
+                      "runs": 1,
+                      "raw": 2351,
+                      "corrected": 2313
+                    },
+                    {
+                      "task": "task_slot_2",
+                      "runs": 1,
+                      "raw": 1482,
+                      "corrected": 1444
+                    },
+                    {
+                      "task": "task_slot_0",
+                      "runs": 1,
+                      "raw": 51,
+                      "corrected": 13
+                    },
+                    {
+                      "task": "task_slot_3",
+                      "runs": 1,
+                      "raw": 51,
+                      "corrected": 13
+                    },
+                    {
+                      "task": "task_slot_1",
+                      "runs": 1,
+                      "raw": 43,
+                      "corrected": 5
+                    }
+                  ],
+                  "between_tasks_corrected": 70,
+                  "largest_gap": {
+                    "after": "task_slot_1",
+                    "before": "task_slot_2",
+                    "corrected": 25
+                  },
+                  "instrumented_task_share": 0.86
+                },
+                "inferred": "task_slot_4 has the largest corrected task time on this PE (2313 cycles)",
+                "next_probe": "exec:task:task_slot_4 to see the instruction mix behind this interval"
+              }
+            ],
+            "coverage": {
+              "complete": true,
+              "pes_with_marks": 4,
+              "pes_without_marks": 0,
+              "marks_overflow": 0
+            },
+            "uncertainty": [
+              "instrumented build: timings include mark overhead and are never used for ranking",
+              "each interval is corrected by one calibrated mark cost (back-to-back marks); asynchronous DSD/fabric work continues after a task returns and appears in between-task gaps",
+              "task intervals on one PE do not overlap; local intervals are not a global timeline"
+            ],
+            "run": {
+              "ok": true,
+              "status": "ok",
+              "errors": [],
+              "cycles": 49198
+            }
+          }
+        }
+      },
+      "cached-split": {
+        "exec": {
+          "region": "exec:kernel",
+          "launches": 1,
+          "seconds": 5.2,
+          "finding": {
+            "question": "exec",
+            "target": "kernel",
+            "region": "exec:kernel",
+            "cached": false,
+            "attribution": "kernel",
+            "attribution_basis": "whole kernel",
+            "pes": [
+              [
+                0,
+                0
+              ],
+              [
+                1,
+                0
+              ],
+              [
+                0,
+                1
+              ],
+              [
+                1,
+                1
+              ]
+            ],
+            "launches": 1,
+            "findings": [
+              {
+                "region": "pe:0,0",
+                "attribution": "pe",
+                "observed": {
+                  "window_cycles": 3252,
+                  "busy_cycles": 2391,
+                  "idle_cycles": 861,
+                  "untraced_cycles": 0,
+                  "issued_instructions": 2298,
+                  "executed_elements": 2411,
+                  "mix_issued": {
+                    "load": 645,
+                    "integer": 471,
+                    "fmul": 432,
+                    "fadd": 432,
+                    "store": 208,
+                    "control": 86,
+                    "fmov": 20,
+                    "dsd_setup": 8
+                  },
+                  "vector_instructions": 8,
+                  "vector_elements": 288,
+                  "dsd_setup_instructions": 8,
+                  "simd_units": {
+                    "U0": 2399,
+                    "U1": 4,
+                    "U2": 4,
+                    "U3": 4
+                  },
+                  "fp_flags": {
+                    "x": 45
+                  },
+                  "functions": [
+                    {
+                      "name": "task_slot_4",
+                      "issued": 1419,
+                      "elements": 1384,
+                      "busy_cycles": 1384
+                    },
+                    {
+                      "name": "task_slot_2",
+                      "issued": 866,
+                      "elements": 902,
+                      "busy_cycles": 900
+                    },
+                    {
+                      "name": "task_slot_3",
+                      "issued": 4,
+                      "elements": 40,
+                      "busy_cycles": 38
+                    },
+                    {
+                      "name": "task_slot_0",
+                      "issued": 4,
+                      "elements": 40,
+                      "busy_cycles": 32
+                    },
+                    {
+                      "name": "task_slot_1",
+                      "issued": 4,
+                      "elements": 40,
+                      "busy_cycles": 32
+                    }
+                  ],
+                  "longest_idle_runs": [
+                    {
+                      "cycles": [
+                        5614,
+                        5636
+                      ],
+                      "length": 23,
+                      "after": "task_slot_2",
+                      "before": "task_slot_2"
+                    },
+                    {
+                      "cycles": [
+                        5679,
+                        5700
+                      ],
+                      "length": 22,
+                      "after": "task_slot_3",
+                      "before": "task_slot_3"
+                    },
+                    {
+                      "cycles": [
+                        4457,
+                        4461
+                      ],
+                      "length": 5,
+                      "after": "task_slot_0",
+                      "before": "task_slot_0"
+                    }
+                  ]
+                },
+                "inferred": "26% of this PE's user-task window is explicit IDLE; task_slot_4 occupies the most busy cycles (1384)",
+                "next_probe": "wait:pe:0,0 to check whether the 23-cycle idle run before task_slot_2 ends at an arrival"
+              },
+              {
+                "region": "pe:0,1",
+                "attribution": "pe",
+                "observed": {
+                  "window_cycles": 3246,
+                  "busy_cycles": 2391,
+                  "idle_cycles": 855,
+                  "untraced_cycles": 0,
+                  "issued_instructions": 2298,
+                  "executed_elements": 2411,
+                  "mix_issued": {
+                    "load": 645,
+                    "integer": 471,
+                    "fmul": 432,
+                    "fadd": 432,
+                    "store": 208,
+                    "control": 86,
+                    "fmov": 20,
+                    "dsd_setup": 8
+                  },
+                  "vector_instructions": 8,
+                  "vector_elements": 288,
+                  "dsd_setup_instructions": 8,
+                  "simd_units": {
+                    "U0": 2399,
+                    "U1": 4,
+                    "U2": 4,
+                    "U3": 4
+                  },
+                  "fp_flags": {
+                    "x": 40
+                  },
+                  "functions": [
+                    {
+                      "name": "task_slot_4",
+                      "issued": 1419,
+                      "elements": 1384,
+                      "busy_cycles": 1384
+                    },
+                    {
+                      "name": "task_slot_2",
+                      "issued": 866,
+                      "elements": 902,
+                      "busy_cycles": 900
+                    },
+                    {
+                      "name": "task_slot_1",
+                      "issued": 4,
+                      "elements": 40,
+                      "busy_cycles": 38
+                    },
+                    {
+                      "name": "task_slot_0",
+                      "issued": 4,
+                      "elements": 40,
+                      "busy_cycles": 32
+                    },
+                    {
+                      "name": "task_slot_3",
+                      "issued": 4,
+                      "elements": 40,
+                      "busy_cycles": 32
+                    }
+                  ],
+                  "longest_idle_runs": [
+                    {
+                      "cycles": [
+                        5624,
+                        5646
+                      ],
+                      "length": 23,
+                      "after": "task_slot_2",
+                      "before": "task_slot_2"
+                    },
+                    {
+                      "cycles": [
+                        4492,
+                        4507
+                      ],
+                      "length": 16,
+                      "after": "task_slot_1",
+                      "before": "task_slot_1"
+                    },
+                    {
+                      "cycles": [
+                        4453,
+                        4457
+                      ],
+                      "length": 5,
+                      "after": "task_slot_0",
+                      "before": "task_slot_0"
+                    }
+                  ]
+                },
+                "inferred": "26% of this PE's user-task window is explicit IDLE; task_slot_4 occupies the most busy cycles (1384)",
+                "next_probe": "wait:pe:0,1 to check whether the 23-cycle idle run before task_slot_2 ends at an arrival"
+              },
+              {
+                "region": "pe:1,0",
+                "attribution": "pe",
+                "observed": {
+                  "window_cycles": 3240,
+                  "busy_cycles": 2391,
+                  "idle_cycles": 849,
+                  "untraced_cycles": 0,
+                  "issued_instructions": 2298,
+                  "executed_elements": 2411,
+                  "mix_issued": {
+                    "load": 645,
+                    "integer": 471,
+                    "fmul": 432,
+                    "fadd": 432,
+                    "store": 208,
+                    "control": 86,
+                    "fmov": 21,
+                    "dsd_setup": 8
+                  },
+                  "vector_instructions": 9,
+                  "vector_elements": 324,
+                  "dsd_setup_instructions": 8,
+                  "simd_units": {
+                    "U0": 2399,
+                    "U1": 4,
+                    "U2": 4,
+                    "U3": 4
+                  },
+                  "fp_flags": {
+                    "x": 54
+                  },
+                  "functions": [
+                    {
+                      "name": "task_slot_4",
+                      "issued": 1419,
+                      "elements": 1384,
+                      "busy_cycles": 1384
+                    },
+                    {
+                      "name": "task_slot_2",
+                      "issued": 866,
+                      "elements": 902,
+                      "busy_cycles": 894
+                    },
+                    {
+                      "name": "task_slot_0",
+                      "issued": 5,
+                      "elements": 40,
+                      "busy_cycles": 38
+                    },
+                    {
+                      "name": "task_slot_3",
+                      "issued": 4,
+                      "elements": 40,
+                      "busy_cycles": 38
+                    },
+                    {
+                      "name": "task_slot_1",
+                      "issued": 4,
+                      "elements": 40,
+                      "busy_cycles": 32
+                    }
+                  ],
+                  "longest_idle_runs": [
+                    {
+                      "cycles": [
+                        5669,
+                        5690
+                      ],
+                      "length": 22,
+                      "after": "task_slot_3",
+                      "before": "task_slot_3"
+                    },
+                    {
+                      "cycles": [
+                        4454,
+                        4463
+                      ],
+                      "length": 10,
+                      "after": "task_slot_0",
+                      "before": "task_slot_0"
+                    },
+                    {
+                      "cycles": [
+                        4512,
+                        4516
+                      ],
+                      "length": 5,
+                      "after": "task_slot_1",
+                      "before": "task_slot_1"
+                    }
+                  ]
+                },
+                "inferred": "26% of this PE's user-task window is explicit IDLE; task_slot_4 occupies the most busy cycles (1384)",
+                "next_probe": "wait:pe:1,0 to check whether the 22-cycle idle run before task_slot_3 ends at an arrival"
+              },
+              {
+                "region": "pe:1,1",
+                "attribution": "pe",
+                "observed": {
+                  "window_cycles": 3234,
+                  "busy_cycles": 2391,
+                  "idle_cycles": 843,
+                  "untraced_cycles": 0,
+                  "issued_instructions": 2298,
+                  "executed_elements": 2411,
+                  "mix_issued": {
+                    "load": 645,
+                    "integer": 471,
+                    "fmul": 432,
+                    "fadd": 432,
+                    "store": 208,
+                    "control": 86,
+                    "fmov": 21,
+                    "dsd_setup": 8
+                  },
+                  "vector_instructions": 9,
+                  "vector_elements": 324,
+                  "dsd_setup_instructions": 8,
+                  "simd_units": {
+                    "U0": 2399,
+                    "U1": 4,
+                    "U2": 4,
+                    "U3": 4
+                  },
+                  "fp_flags": {
+                    "x": 51
+                  },
+                  "functions": [
+                    {
+                      "name": "task_slot_4",
+                      "issued": 1419,
+                      "elements": 1384,
+                      "busy_cycles": 1384
+                    },
+                    {
+                      "name": "task_slot_2",
+                      "issued": 866,
+                      "elements": 902,
+                      "busy_cycles": 894
+                    },
+                    {
+                      "name": "task_slot_0",
+                      "issued": 5,
+                      "elements": 40,
+                      "busy_cycles": 38
+                    },
+                    {
+                      "name": "task_slot_1",
+                      "issued": 4,
+                      "elements": 40,
+                      "busy_cycles": 38
+                    },
+                    {
+                      "name": "task_slot_3",
+                      "issued": 4,
+                      "elements": 40,
+                      "busy_cycles": 32
+                    }
+                  ],
+                  "longest_idle_runs": [
+                    {
+                      "cycles": [
+                        4503,
+                        4518
+                      ],
+                      "length": 16,
+                      "after": "task_slot_1",
+                      "before": "task_slot_1"
+                    },
+                    {
+                      "cycles": [
+                        4450,
+                        4459
+                      ],
+                      "length": 10,
+                      "after": "task_slot_0",
+                      "before": "task_slot_0"
+                    },
+                    {
+                      "cycles": [
+                        5640,
+                        5644
+                      ],
+                      "length": 5,
+                      "after": "task_slot_2",
+                      "before": "task_slot_2"
+                    }
+                  ]
+                },
+                "inferred": "26% of this PE's user-task window is explicit IDLE; task_slot_4 occupies the most busy cycles (1384)",
+                "next_probe": "wait:pe:1,1 to check whether the 16-cycle idle run before task_slot_1 ends at an arrival"
+              }
+            ],
+            "uncertainty": [
+              "window = first issue to last execution of non-runtime code on each PE (launch function inlined into the runtime is excluded)",
+              "memory instructions do not establish bytes moved; instruction classes come from mnemonics"
+            ],
+            "coverage": {
+              "complete": true,
+              "bytes_read": 25294327,
+              "log_bytes": 25294327,
+              "malformed_lines": 0,
+              "pes_analyzed": 4,
+              "pes_without_trace": 0
+            },
+            "determinism": {
+              "checked": true,
+              "pe_cycles_equal": true,
+              "max_abs_pe_cycle_difference": 0,
+              "note": "per-PE TSC of the replay vs the latest clean fast run"
+            },
+            "run": {
+              "ok": true,
+              "status": "ok",
+              "errors": [],
+              "cycles": 13807
+            }
+          }
+        },
+        "time": {
+          "region": "time:kernel",
+          "launches": 1,
+          "seconds": 14.4,
+          "finding": {
+            "question": "time",
+            "target": "kernel",
+            "region": "time:kernel",
+            "cached": false,
+            "attribution": "kernel",
+            "attribution_basis": "whole kernel",
+            "pes": [
+              [
+                0,
+                0
+              ],
+              [
+                1,
+                0
+              ],
+              [
+                0,
+                1
+              ],
+              [
+                1,
+                1
+              ]
+            ],
+            "launches": 1,
+            "findings": [
+              {
+                "region": "pe:1,0",
+                "attribution": "task",
+                "observed": {
+                  "instrumented_cycles": 3678,
+                  "clean_cycles": 3237,
+                  "mark_cost_cycles": 38,
+                  "tasks": [
+                    {
+                      "task": "task_slot_4",
+                      "runs": 1,
+                      "raw": 1983,
+                      "corrected": 1945
+                    },
+                    {
+                      "task": "task_slot_2",
+                      "runs": 1,
+                      "raw": 1126,
+                      "corrected": 1088
+                    },
+                    {
+                      "task": "task_slot_1",
+                      "runs": 1,
+                      "raw": 51,
+                      "corrected": 13
+                    },
+                    {
+                      "task": "task_slot_3",
+                      "runs": 1,
+                      "raw": 50,
+                      "corrected": 12
+                    },
+                    {
+                      "task": "task_slot_0",
+                      "runs": 1,
+                      "raw": 49,
+                      "corrected": 11
+                    }
+                  ],
+                  "between_tasks_corrected": 62,
+                  "largest_gap": {
+                    "after": "task_slot_1",
+                    "before": "task_slot_2",
+                    "corrected": 16
+                  },
+                  "instrumented_task_share": 0.834
+                },
+                "inferred": "task_slot_4 has the largest corrected task time on this PE (1945 cycles)",
+                "next_probe": "exec:task:task_slot_4 to see the instruction mix behind this interval"
+              },
+              {
+                "region": "pe:0,0",
+                "attribution": "task",
+                "observed": {
+                  "instrumented_cycles": 3677,
+                  "clean_cycles": 3249,
+                  "mark_cost_cycles": 38,
+                  "tasks": [
+                    {
+                      "task": "task_slot_4",
+                      "runs": 1,
+                      "raw": 1983,
+                      "corrected": 1945
+                    },
+                    {
+                      "task": "task_slot_2",
+                      "runs": 1,
+                      "raw": 1121,
+                      "corrected": 1083
+                    },
+                    {
+                      "task": "task_slot_0",
+                      "runs": 1,
+                      "raw": 51,
+                      "corrected": 13
+                    },
+                    {
+                      "task": "task_slot_1",
+                      "runs": 1,
+                      "raw": 51,
+                      "corrected": 13
+                    },
+                    {
+                      "task": "task_slot_3",
+                      "runs": 1,
+                      "raw": 50,
+                      "corrected": 12
+                    }
+                  ],
+                  "between_tasks_corrected": 64,
+                  "largest_gap": {
+                    "after": "task_slot_2",
+                    "before": "task_slot_3",
+                    "corrected": 18
+                  },
+                  "instrumented_task_share": 0.834
+                },
+                "inferred": "task_slot_4 has the largest corrected task time on this PE (1945 cycles)",
+                "next_probe": "exec:task:task_slot_4 to see the instruction mix behind this interval"
+              },
+              {
+                "region": "pe:1,1",
+                "attribution": "task",
+                "observed": {
+                  "instrumented_cycles": 3677,
+                  "clean_cycles": 3231,
+                  "mark_cost_cycles": 38,
+                  "tasks": [
+                    {
+                      "task": "task_slot_4",
+                      "runs": 1,
+                      "raw": 1983,
+                      "corrected": 1945
+                    },
+                    {
+                      "task": "task_slot_2",
+                      "runs": 1,
+                      "raw": 1126,
+                      "corrected": 1088
+                    },
+                    {
+                      "task": "task_slot_3",
+                      "runs": 1,
+                      "raw": 51,
+                      "corrected": 13
+                    },
+                    {
+                      "task": "task_slot_0",
+                      "runs": 1,
+                      "raw": 49,
+                      "corrected": 11
+                    },
+                    {
+                      "task": "task_slot_1",
+                      "runs": 1,
+                      "raw": 43,
+                      "corrected": 5
+                    }
+                  ],
+                  "between_tasks_corrected": 68,
+                  "largest_gap": {
+                    "after": "task_slot_1",
+                    "before": "task_slot_2",
+                    "corrected": 25
+                  },
+                  "instrumented_task_share": 0.833
+                },
+                "inferred": "task_slot_4 has the largest corrected task time on this PE (1945 cycles)",
+                "next_probe": "exec:task:task_slot_4 to see the instruction mix behind this interval"
+              },
+              {
+                "region": "pe:0,1",
+                "attribution": "task",
+                "observed": {
+                  "instrumented_cycles": 3676,
+                  "clean_cycles": 3243,
+                  "mark_cost_cycles": 38,
+                  "tasks": [
+                    {
+                      "task": "task_slot_4",
+                      "runs": 1,
+                      "raw": 1983,
+                      "corrected": 1945
+                    },
+                    {
+                      "task": "task_slot_2",
+                      "runs": 1,
+                      "raw": 1121,
+                      "corrected": 1083
+                    },
+                    {
+                      "task": "task_slot_0",
+                      "runs": 1,
+                      "raw": 51,
+                      "corrected": 13
+                    },
+                    {
+                      "task": "task_slot_3",
+                      "runs": 1,
+                      "raw": 51,
+                      "corrected": 13
+                    },
+                    {
+                      "task": "task_slot_1",
+                      "runs": 1,
+                      "raw": 43,
+                      "corrected": 5
+                    }
+                  ],
+                  "between_tasks_corrected": 70,
+                  "largest_gap": {
+                    "after": "task_slot_1",
+                    "before": "task_slot_2",
+                    "corrected": 25
+                  },
+                  "instrumented_task_share": 0.832
+                },
+                "inferred": "task_slot_4 has the largest corrected task time on this PE (1945 cycles)",
+                "next_probe": "exec:task:task_slot_4 to see the instruction mix behind this interval"
+              }
+            ],
+            "coverage": {
+              "complete": true,
+              "pes_with_marks": 4,
+              "pes_without_marks": 0,
+              "marks_overflow": 0
+            },
+            "uncertainty": [
+              "instrumented build: timings include mark overhead and are never used for ranking",
+              "each interval is corrected by one calibrated mark cost (back-to-back marks); asynchronous DSD/fabric work continues after a task returns and appears in between-task gaps",
+              "task intervals on one PE do not overlap; local intervals are not a global timeline"
+            ],
+            "run": {
+              "ok": true,
+              "status": "ok",
+              "errors": [],
+              "cycles": 48476
+            }
+          }
+        }
+      }
+    },
+    "clean_runs": {
+      "baseline-split": {
+        "cycles": 14546,
+        "ok": true,
+        "pe_cycles": [
+          3978,
+          3966,
+          3972,
+          3960
+        ]
+      },
+      "cached-split": {
+        "cycles": 13814,
+        "ok": true,
+        "pe_cycles": [
+          3249,
+          3237,
+          3243,
+          3231
+        ]
+      }
+    }
+  }
+}

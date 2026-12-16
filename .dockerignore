@@ -1,0 +1,16 @@
+**
+!flake.nix
+!flake.lock
+!nix/cerebras-sdk.nix
+!compiler/run
+!compiler/pyproject.toml
+!compiler/uv.lock
+!compiler/*.py
+!compiler/*.v
+!compiler/README.md
+!compiler/agentic/**/*.py
+!compiler/examples/*.v
+!compiler/tests/*.py
+!compiler/tests/fixtures/*.ltac
+!verif/*.v
+!verif/spada_bridge.py

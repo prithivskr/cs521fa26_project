@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+COMPILER_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -z ${PYTHON:-} ]] || ! command -v rocq >/dev/null; then
+    echo 'Enter nix develop (or nix develop .#proofs) from the repository root first.' >&2
+    exit 2
+fi
+export LD_LIBRARY_PATH="$(dirname "$(c++ -print-file-name=libstdc++.so.6)")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export PYTHONPATH="$COMPILER_DIR${PYTHONPATH:+:$PYTHONPATH}"
+exec uv run --project "$COMPILER_DIR" --locked --python "$PYTHON" python -B -m agentic "$@"

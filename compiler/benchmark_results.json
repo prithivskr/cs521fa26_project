@@ -1,0 +1,2093 @@
+{
+ "schema": "spada-bench/1",
+ "status": "complete",
+ "pending_arms": [],
+ "generated": "2026-12-16T11:34:18+00:00",
+ "question": "Proof-gated synthesis of the 2x2-PE split-rounding f32 matmul: serial vs independent vs shared-archive search under equal per-arm caps.",
+ "protocol": {
+  "plan_sha256": "25ee5052305116ce996b7f0e02606743d86025de02a0df986ab468955915be69",
+  "workloads": {
+   "small": {
+    "tile": [
+     2,
+     3,
+     2
+    ],
+    "kind": "debug",
+    "global_mkn": [
+     4,
+     6,
+     4
+    ]
+   },
+   "large": {
+    "tile": [
+     6,
+     6,
+     6
+    ],
+    "kind": "weak_signal",
+    "global_mkn": [
+     12,
+     12,
+     12
+    ]
+   }
+  },
+  "qualification": {
+   "tile": [
+    6,
+    6,
+    6
+   ],
+   "kind": "weak_signal",
+   "repeats": 5,
+   "sha256": "679a8c10fd4329a59ede83cb1370c30b339be0e8f76adc6ed18b75862a676901"
+  },
+  "arms": [
+   {
+    "id": "small-serial",
+    "workload": "small",
+    "strategy": "serial",
+    "workers": 1
+   },
+   {
+    "id": "small-independent",
+    "workload": "small",
+    "strategy": "independent",
+    "workers": 2
+   },
+   {
+    "id": "small-shared",
+    "workload": "small",
+    "strategy": "shared",
+    "workers": 2
+   },
+   {
+    "id": "large-serial",
+    "workload": "large",
+    "strategy": "serial",
+    "workers": 1
+   },
+   {
+    "id": "large-independent",
+    "workload": "large",
+    "strategy": "independent",
+    "workers": 2
+   },
+   {
+    "id": "large-shared",
+    "workload": "large",
+    "strategy": "shared",
+    "workers": 2
+   }
+  ],
+  "budgets_per_arm": {
+   "tokens": 500000,
+   "launches": 50,
+   "seconds": 7200.0
+  },
+  "aggregate_token_cap": 3000000,
+  "plan_extensions": [
+   {
+    "time": "2026-12-16T11:18:08+00:00",
+    "large": {
+     "tile": [
+      6,
+      6,
+      6
+     ],
+     "kind": "weak_signal",
+     "global_mkn": [
+      12,
+      12,
+      12
+     ]
+    },
+    "old_sha256": "3d075df062002ebc03a69ad1527a79c9227e7e7d947e8984fc84cfe1db6a691e",
+    "new_sha256": "25ee5052305116ce996b7f0e02606743d86025de02a0df986ab468955915be69",
+    "note": "aggregate_token_cap corrected 1500000 -> 3000000 after extend added 3 large arms; actual spend 2,914,502 <= 3,000,000",
+    "cap_correction": {
+     "from": 1500000,
+     "to": 3000000,
+     "time": "2026-12-16T11:34:18+00:00",
+     "reason": "extend recomputes aggregate cap = tokens * arms; no spend exceeded 3M"
+    }
+   }
+  ],
+  "feedback": "deep",
+  "validation_repeats": 5,
+  "model_settings": {
+   "transport": "auto",
+   "model": null,
+   "call_timeout": 600.0,
+   "max_output": 16384,
+   "context_tokens": 32000
+  },
+  "concurrency": {
+   "parallel": 3,
+   "arm_memory_max": "12G",
+   "aggregate_memory_max": "27G",
+   "tasks_max": 8192,
+   "validation_allowance_s": 5400.0
+  },
+  "metric": "sim_stats.json:cycle_count of the whole simulated job; median of fresh samples; speedup = fastest compatible baseline median / winner median; clear_win needs >=3 samples each and non-overlapping ranges",
+  "isolation": "one fresh ./run search process and --work tree per arm; no sharing across arms"
+ },
+ "environment": {
+  "os": "Linux",
+  "kernel": "6.12.116+deb13-amd64",
+  "machine": "x86_64",
+  "cpus": 24,
+  "memory_gb": 31.3,
+  "driver_python": "3.13.18",
+  "tools": {
+   "rocq": "The Rocq Prover, version 9.1.1",
+   "uv": "uv 0.13.10 (x86_64-unknown-linux-gnu)",
+   "nix_python": "Python 3.13.18"
+  },
+  "cerebras_sdk_image": "sdk-cbcore-2.10.1-sdk-202606181328-8faf87a26e.sif",
+  "cerebras_sdk_nix_version": "2.10.1",
+  "spada_commit": "984975fe02c781e956cd493bc309ec959b6b9165",
+  "flake_lock_sha256": "430e339874da2e6fd3989a8dbbb09331fbc026bf5bf5fda5bba4ad9ab2b4843f",
+  "uv_lock_sha256": "f9595288da693023b6f89db65234ec7f294e2c4aa9ccda1c40144be50cfe276b",
+  "credentials": "present in the CLI environment only; never recorded",
+  "endpoint": {
+   "resolved": {
+    "transport": "openai",
+    "cf_cli": false,
+    "model": "@cf/zai-org/glm-5.3",
+    "host": "cloudflare-workers-ai"
+   },
+   "consistent": true
+  },
+  "inputs_sha256": "e4b1926000e9b37c35fdbdd64fc2810b376ee7a90b2033e48cb567d945f98655",
+  "public_prompt_sha256": {
+   "small": "31a5d557f738a1dc6cba43801cf87bcb461a73f0abe372bf6d9492b5303bf5f6",
+   "large": "994c10fa408914b679711708c6f88c0cd5486c645e2e77e374557dc391465a4c"
+  },
+  "sources": {
+   "compiler/Exchange.v": "cefc236e7e8c0a3f609784540db27c31e6b960bc0a70ba71879e8f02f675b2b4",
+   "compiler/Matmul.v": "ceea86854c6bc098e49e6636d252f36bc023e132ab1ce50804ef9a0497b0482f",
+   "compiler/agentic/__init__.py": "a9b9af817ba7cb7eb0efc1d769ecf15e44fff23c09b82bc88b15f722432c7282",
+   "compiler/agentic/__main__.py": "f0b83fee5a56879f522ae636c9e599f9a1a0094ab44bbf5277814f331d4b7906",
+   "compiler/agentic/cloudflare.py": "c93abc031f42b9563b0f2dd029874bc51fd72b532c72b535bff3bfe922581f60",
+   "compiler/agentic/controls.py": "fe84029a4eba5bef119e414f587f55a213b019545a4a1d732393476e3b0153e6",
+   "compiler/agentic/evaluate.py": "80d0e5ad6a4d1fc8412320c6442aa67eb7af8d71b7ca96ac9b7fe59defa35991",
+   "compiler/agentic/ir.py": "2f7d45531d255beda66b31f8f4187854df8d39b96178e97fa099550e812d47e9",
+   "compiler/agentic/ir_check.py": "7e624582ed91601725125d414d158b4534363e0d36eb809d6fc1083680f09387",
+   "compiler/agentic/ir_syntax.py": "501031461375290fde9f2de4833097fd054631889a92cc15319d0f20a582de5a",
+   "compiler/agentic/oracle.py": "5027f309a8aa59902ff98120f8fa4ff6bfd0bf434dc8fa4a3370c9927942a653",
+   "compiler/agentic/profile.py": "77df87480a3d50e21292637d3b8cd4f585dd414ae4502572d0b2838961be19a9",
+   "compiler/agentic/profile_csl.py": "9b7693019304b911faf6fd7491a5de8e1bd23fce2afc89382f0c9203df1b9241",
+   "compiler/agentic/profile_elf.py": "06ef4d05b08f1a9e33714926616c4fb6384a2979e69602ae80cc1859e85357a4",
+   "compiler/agentic/profile_trace.py": "00376f9ae9afa2107a405738f88e984764cb3c6118fb686cf68b7d6b91ce25d4",
+   "compiler/agentic/proof.py": "8ad116990f169b7af45b1a888c42101717494c39b56aaa72b8edd217ed32139f",
+   "compiler/agentic/references.py": "4a0485c6970587a4a408e7d9acff5f5c2421e61ee74562b3825ea88ee07dd3f8",
+   "compiler/agentic/runner.py": "be2c87495e8b12f150cb5b8e7a21b3989b5d03b6e609f168f0de41c3018b7d4e",
+   "compiler/agentic/search.py": "d455a398fc6ee3dae7fb299f378df38126382ddda2e7d2e72d1c331c651e1142",
+   "compiler/agentic/session.py": "d7884280caf184cd0238609498f893201244e81eda641bddb60d1a1a1cfc7aa0",
+   "compiler/agentic/target.py": "d99eb5bc85944fd451b9a9518a628cca7aa19fb300a576a02ad1da702d47319e",
+   "compiler/agentic/workspace.py": "6988d25c3959446e021e581c4c0ad60364f914ff855e4858193c804886a2e84f",
+   "compiler/agentic/workspace_syntax.py": "11ced905da1db48f6974a1e70b5dfbaedc8875ce92e18c42510eda6b43a716c2",
+   "compiler/benchmark.py": "2a2a48d53db7dbc0e89f2c626c0807972164dc15bfceaf03f24002166fe9232b",
+   "compiler/pyproject.toml": "14d9f2522eb292c4474b50f0ee7caf015b5a30a6e8a8fe8e7a6b1771571a44f7",
+   "compiler/run": "a3f40cdb23b51abc06182e6277568998543f40bc617cdb5bebd6e0408f44c22f",
+   "compiler/uv.lock": "f9595288da693023b6f89db65234ec7f294e2c4aa9ccda1c40144be50cfe276b",
+   "flake.lock": "430e339874da2e6fd3989a8dbbb09331fbc026bf5bf5fda5bba4ad9ab2b4843f",
+   "flake.nix": "0d9685ba6f0a2665ba655540d174157fd4fade2620ba17c043a90707ebdbeced",
+   "nix/cerebras-sdk.nix": "47f4fe88ef5b116bf0d420467f0813dd3bc895da91fbe58dd3c42edf2b6e8c3d",
+   "verif/CSL.v": "b96891d2204b5ab916b52f1b16731fc9e5e530328f0ff9847bae3e70daa9206e",
+   "verif/ChainReduce.v": "f90b57157f14ec581c75495d1597a04233968d4438631e2225649b26785c88f7",
+   "verif/ChainReduceExtract.v": "dee85f833997a663beeadde68906acb1f2dc32924fc3bd6b39c7516f26f22a40",
+   "verif/ChainReduceProof.v": "4646af3a77d93422cb619667846e6bb9556ccbdb70b4cc624c8c14792c6204b8",
+   "verif/ChainReduceVariant.v": "ba289900842755526157c68bcc38f778e5f55ef8f58e67f237cff3f15f6f8e89",
+   "verif/Examples.v": "5d2709eba8d29fbb318aa96e889fe3685786f17f7144ddf3955fc6716cfee60e",
+   "verif/Extract.v": "c823062ee945dd87c04fa064256f089d5e4eb9ea28f3933e66faaeac250a04ae",
+   "verif/Fft.v": "ac2cf3a67a4b75e018da54dd4d704df4f6c0c6eb81bad32173b81f366f00c6c3",
+   "verif/FftBatchProofs.v": "ab57c6fb102a644534b20c2831faf2bcbc166cc780206cb60052802e7a7e0978",
+   "verif/FftExtract.v": "c05f48cb4e66f2646dbbd4f45ca6c67006e099e9e461963a4dff97d9661175f7",
+   "verif/FftProofs.v": "22c878cb785db2dceaf8f04ca04d5adb8227124e84d4f299f0b410bc4c95dd58",
+   "verif/FftReal.v": "212a368dcc976b6be818e676fdcca249a984c7ad7e8e437594563998b30860f4",
+   "verif/Full.mk": "ea0e9c3dc52d078f5647fc65757bacbcc6f6e7cd2d884b69a360a5ac9090667b",
+   "verif/ReduceSpec.v": "b371e124a62c0ca015895dc4188881d468281a6583f2cd038db4ffa1880ea48a",
+   "verif/SpadaArithmetic.v": "684314e9c81d1cbbc8522364efce1db1ff7198fbaacaae8fb369a200026f7d98",
+   "verif/SpadaDataflow.v": "539ad8da542578c9cbe4dfc2c5ced383827e5f474aef03bdb7ebebcdadc596d2",
+   "verif/SpadaDeadlock.v": "f92ab7d11b5d0502bb8497b1447fe652e16b8801a08311caebe02b487cf55706",
+   "verif/SpadaDeployment.v": "8d51ae275b91ba40fe64c56ec129bb0c767deaf4418e577c07e468ff5f69b489",
+   "verif/SpadaElaboration.v": "958319f7e71a343788e9d5fe976336dc7fdcdd11b35ef42eb772a2439d4a94e9",
+   "verif/SpadaEquivalence.v": "f9fccd5ae7686a3491766429cc0a47498b88561cf71b551e07013bbb0f21a366",
+   "verif/SpadaExamples.v": "c5135fb05e9d122380f4f673f722594b8d5ba9a707382f70b50dae6c67b1c920",
+   "verif/SpadaExtract.v": "d118459aa3368cd27649eee42e039e6f4ff803ba8e9fc687554c674a6ab3dd23",
+   "verif/SpadaIR.v": "1377d6dcbe240aceb6135be92c10e3fe72787837a8f382795f8bbb78e804e9ca",
+   "verif/SpadaKernelProofs.v": "195ecb589cf080a474020148476cf5f724dacb28570b4544209022b61c0af34a",
+   "verif/SpadaNumericExtract.v": "dd92edf8af4d0ff2a999e792ba768b7523c2eca5ee08194e03e480942b5cc88c",
+   "verif/SpadaProgramProofs.v": "7fb2428b01625f2c3a983b28ea3ae415daa9e1624af2f28fc05292aa70625a22",
+   "verif/SpadaRaces.v": "5f25f1ec4ab3acc9f019ebb4c512f42e47e27b2ae566c53b07f6772037d7ecb2",
+   "verif/SpadaRefinement.v": "ccc3516508531245210a4e73a65a6db12c23f662bd15f0ced96839ac6cf3f1d1",
+   "verif/SpadaRouting.v": "455dde33fa47952604f3e7583d545f8516eceea37812d58c89c58a1124717e95",
+   "verif/SpadaRoutingCSL.v": "b65e3025405ae4f29eea1ddf0d221c8f9dada0b8bec1fc4f107a9757cc5c40bd",
+   "verif/SpadaRoutingExamples.v": "f1d6851f7b03ac6dd384bd2acf819c84c0cac837840ab596c39c065ec1e2dd60",
+   "verif/SpadaSemantics.v": "66001a3b15067850f67111fc2ec6f96627cd74450a7559e89ae44962273478f1",
+   "verif/Spatial.v": "4abe8933620bc6e69407e77ce68ea35a0abfcc2110d05146174d6e022cc7960b",
+   "verif/Summa.v": "a7eae98324121afd973a3c5be04ca65283af2097f7b0e6b5a9f08fff425bea7d",
+   "verif/SummaExtract.v": "36e77f70ee17df98939f0cd8cb8ba87e44fe707de5c707fcb5037cfdf9df5330",
+   "verif/SummaLocalProof.v": "94757df2ec1f2062b3d9383f0f7884aed014fd48264d1c814a8f2cce132b72da",
+   "verif/SummaProof.v": "dfd385190bf9966a2a99270f8e4f571feef2c8925718b221749dfc6cfe4de8a8",
+   "verif/chain_emit.ml": "e2ae70bea3196e63102cc7dbbdbe92d8176ab683589e2fe397bf8e2ac84b5ae2",
+   "verif/emit.ml": "63391219ac6bfb613ba673e8c405ca6acd0d403bffe092011f2904847fbc6642",
+   "verif/fft_emit.ml": "4949ca42be50ca1f8931c7f3616f133e4348c76ad3a1b758ff4631f4a2c152f5",
+   "verif/numeric_driver.ml": "54c5d9a575b1929930fe94df74c4c162dbce03950fcf8f58393a4c63ed3426c9",
+   "verif/spada_bridge.py": "07c80f0d4e1fc37ceb2733190290996476e3d08e05fa874a54b70c19396aa5f4",
+   "verif/spada_emit.ml": "9b70ba1d262fa2b879c18ecd538826ccd9debfc729d2e069ef6411dffe9cb879",
+   "verif/summa_emit.ml": "f1fdb2be4e9b57e7c33b0b8e418b5666575c01c109ab8228c0ba9ffeca563ce5"
+  },
+  "source_changes": []
+ },
+ "driver_runs": [
+  {
+   "started": "2026-12-16T11:00:45+00:00",
+   "retry_spent": [],
+   "arms": [
+    "small-serial",
+    "small-independent",
+    "small-shared"
+   ],
+   "resource_limits": "systemd scope",
+   "finished": "2026-12-16T11:10:15+00:00",
+   "peak_concurrent_arms": 3
+  },
+  {
+   "started": "2026-12-16T11:18:26+00:00",
+   "retry_spent": [],
+   "arms": [
+    "large-serial",
+    "large-independent",
+    "large-shared"
+   ],
+   "resource_limits": "systemd scope",
+   "finished": "2026-12-16T11:31:51+00:00",
+   "peak_concurrent_arms": 3
+  }
+ ],
+ "summary": [
+  {
+   "arm": "small-serial",
+   "status": "complete",
+   "workers": 1,
+   "proved": 0,
+   "submissions": 2,
+   "first_proved_s": null,
+   "tokens_used": 495269,
+   "launches_used": 0,
+   "search_elapsed_s": 437.75,
+   "stop_reason": "tokens",
+   "winner_median_cycles": null,
+   "fastest_compatible": "cached-split",
+   "baseline_median_cycles": 7193,
+   "median_speedup": null,
+   "clear_win": null,
+   "verdict": "no verified implementation",
+   "speed_qualifying": false,
+   "speed_label": "no verified implementation"
+  },
+  {
+   "arm": "small-independent",
+   "status": "complete",
+   "workers": 2,
+   "proved": 4,
+   "submissions": 6,
+   "first_proved_s": 311.839,
+   "tokens_used": 492949,
+   "launches_used": 0,
+   "search_elapsed_s": 364.431,
+   "stop_reason": "tokens",
+   "winner_median_cycles": null,
+   "fastest_compatible": "cached-split",
+   "baseline_median_cycles": 7190,
+   "median_speedup": null,
+   "clear_win": null,
+   "verdict": "no verified implementation",
+   "speed_qualifying": false,
+   "speed_label": "no verified implementation"
+  },
+  {
+   "arm": "small-shared",
+   "status": "complete",
+   "workers": 2,
+   "proved": 1,
+   "submissions": 2,
+   "first_proved_s": 373.041,
+   "tokens_used": 483305,
+   "launches_used": 1,
+   "search_elapsed_s": 373.043,
+   "stop_reason": "tokens",
+   "winner_median_cycles": 7192,
+   "fastest_compatible": "cached-split",
+   "baseline_median_cycles": 7192,
+   "median_speedup": 1.0,
+   "clear_win": false,
+   "verdict": "tie with cached-split (samples overlap)",
+   "speed_qualifying": true,
+   "speed_label": "tie"
+  },
+  {
+   "arm": "large-serial",
+   "status": "complete",
+   "workers": 1,
+   "proved": 3,
+   "submissions": 9,
+   "first_proved_s": 216.068,
+   "tokens_used": 476316,
+   "launches_used": 0,
+   "search_elapsed_s": 411.487,
+   "stop_reason": "tokens",
+   "winner_median_cycles": null,
+   "fastest_compatible": "cached-split",
+   "baseline_median_cycles": 13816,
+   "median_speedup": null,
+   "clear_win": null,
+   "verdict": "no verified implementation",
+   "speed_qualifying": false,
+   "speed_label": "no verified implementation"
+  },
+  {
+   "arm": "large-independent",
+   "status": "complete",
+   "workers": 2,
+   "proved": 0,
+   "submissions": 6,
+   "first_proved_s": null,
+   "tokens_used": 481976,
+   "launches_used": 0,
+   "search_elapsed_s": 353.186,
+   "stop_reason": "tokens",
+   "winner_median_cycles": null,
+   "fastest_compatible": "cached-split",
+   "baseline_median_cycles": 13812,
+   "median_speedup": null,
+   "clear_win": null,
+   "verdict": "no verified implementation",
+   "speed_qualifying": false,
+   "speed_label": "no verified implementation"
+  },
+  {
+   "arm": "large-shared",
+   "status": "complete",
+   "workers": 2,
+   "proved": 4,
+   "submissions": 4,
+   "first_proved_s": 208.365,
+   "tokens_used": 484687,
+   "launches_used": 0,
+   "search_elapsed_s": 301.45,
+   "stop_reason": "tokens",
+   "winner_median_cycles": null,
+   "fastest_compatible": "cached-split",
+   "baseline_median_cycles": 13815,
+   "median_speedup": null,
+   "clear_win": null,
+   "verdict": "no verified implementation",
+   "speed_qualifying": false,
+   "speed_label": "no verified implementation"
+  }
+ ],
+ "baselines_by_workload": {
+  "small": {
+   "baseline-split": [
+    {
+     "arm": "small-serial",
+     "status": "qualified",
+     "cycles": 7199,
+     "samples": [
+      7198,
+      7198,
+      7199,
+      7199,
+      7200
+     ]
+    },
+    {
+     "arm": "small-independent",
+     "status": "qualified",
+     "cycles": 7200,
+     "samples": [
+      7200,
+      7204,
+      7205,
+      7196,
+      7189
+     ]
+    },
+    {
+     "arm": "small-shared",
+     "status": "qualified",
+     "cycles": 7199,
+     "samples": [
+      7222,
+      7201,
+      7198,
+      7197,
+      7199
+     ]
+    }
+   ],
+   "cached-split": [
+    {
+     "arm": "small-serial",
+     "status": "qualified",
+     "cycles": 7193,
+     "samples": [
+      7193,
+      7197,
+      7197,
+      7190,
+      7193
+     ]
+    },
+    {
+     "arm": "small-independent",
+     "status": "qualified",
+     "cycles": 7190,
+     "samples": [
+      7190,
+      7192,
+      7189,
+      7197,
+      7188
+     ]
+    },
+    {
+     "arm": "small-shared",
+     "status": "qualified",
+     "cycles": 7192,
+     "samples": [
+      7192,
+      7191,
+      7191,
+      7193,
+      7193
+     ]
+    }
+   ]
+  },
+  "large": {
+   "baseline-split": [
+    {
+     "arm": "large-serial",
+     "status": "qualified",
+     "cycles": 14542,
+     "samples": [
+      14539,
+      14548,
+      14542,
+      14542,
+      14549
+     ]
+    },
+    {
+     "arm": "large-independent",
+     "status": "qualified",
+     "cycles": 14543,
+     "samples": [
+      14543,
+      14553,
+      14541,
+      14559,
+      14539
+     ]
+    },
+    {
+     "arm": "large-shared",
+     "status": "qualified",
+     "cycles": 14545,
+     "samples": [
+      14545,
+      14543,
+      14544,
+      14547,
+      14564
+     ]
+    }
+   ],
+   "cached-split": [
+    {
+     "arm": "large-serial",
+     "status": "qualified",
+     "cycles": 13816,
+     "samples": [
+      13813,
+      13818,
+      13812,
+      13816,
+      13816
+     ]
+    },
+    {
+     "arm": "large-independent",
+     "status": "qualified",
+     "cycles": 13812,
+     "samples": [
+      13811,
+      13809,
+      13813,
+      13812,
+      13812
+     ]
+    },
+    {
+     "arm": "large-shared",
+     "status": "qualified",
+     "cycles": 13815,
+     "samples": [
+      13810,
+      13846,
+      13817,
+      13815,
+      13810
+     ]
+    }
+   ]
+  }
+ },
+ "totals": {
+  "tokens_all_attempts": 2914502,
+  "model_calls_all_attempts": 197,
+  "search_launches_all_attempts": 1,
+  "attempts": 6
+ },
+ "arms": [
+  {
+   "id": "small-serial",
+   "workload": "small",
+   "tile": [
+    2,
+    3,
+    2
+   ],
+   "strategy": "serial",
+   "workers": 1,
+   "status": "complete",
+   "attempts": [
+    {
+     "n": 1,
+     "kind": "search",
+     "source_attempt": null,
+     "work": "compiler/.work/bench-pilot/runs/small-serial-a1",
+     "argv": [
+      "./run",
+      "search",
+      "--strategy",
+      "serial",
+      "--tile",
+      "2,3,2",
+      "--feedback",
+      "deep",
+      "--tokens",
+      "500000",
+      "--launches",
+      "50",
+      "--seconds",
+      "7200.0",
+      "--repeats",
+      "5",
+      "--transport",
+      "auto",
+      "--call-timeout",
+      "600.0",
+      "--max-output",
+      "16384",
+      "--context-tokens",
+      "32000",
+      "--cases",
+      "compiler/.work/bench-pilot/cases-small.json",
+      "--work",
+      "compiler/.work/bench-pilot/runs/small-serial-a1"
+     ],
+     "started": "2026-12-16T11:00:45+00:00",
+     "finished": "2026-12-16T11:10:15+00:00",
+     "wall_s": 570.2,
+     "exit": 0,
+     "status": "complete",
+     "killed_by": null,
+     "concurrent_arms": 3,
+     "memory_peak_mb": 1075,
+     "oom_kills": 0,
+     "spend": {
+      "source": "search.json",
+      "tokens_used": 495269,
+      "input": 452334,
+      "output": 42935,
+      "unknown_usage_calls": 0,
+      "model_calls": 28,
+      "launches": 0
+     }
+    }
+   ],
+   "retried_after_spend": false,
+   "resource_limited": false,
+   "search": {
+    "stop_reason": "tokens",
+    "error": null,
+    "slot_outcomes": [
+     "tokens"
+    ],
+    "tokens": {
+     "limit": 500000,
+     "used": 495269,
+     "input": 452334,
+     "output": 42935,
+     "unknown_usage_calls": 0,
+     "overrun_calls": 0
+    },
+    "launches": {
+     "limit": 50,
+     "used": 0,
+     "refused": 0,
+     "by_worker": {}
+    },
+    "seconds": {
+     "limit": 7200.0,
+     "elapsed": 437.75
+    },
+    "inference_calls": 28,
+    "failed_calls": 0,
+    "tool_calls": 26,
+    "invalid_calls": 2,
+    "tool_errors": 0,
+    "compactions": 0,
+    "sessions": 1,
+    "trajectories": 1,
+    "submissions": 2,
+    "proved": 0,
+    "qualifying": 0,
+    "proof_rate": 0.0,
+    "first_proved_s": null,
+    "candidate_status_counts": {
+     "incorrect": 2
+    },
+    "proof_failures": 2,
+    "best_id": null,
+    "campaign": {
+     "feedback": "deep",
+     "workers": 1,
+     "submissions": 2,
+     "evaluated": 2,
+     "deduplicated": 0,
+     "launches": 0,
+     "diagnoses": 0,
+     "proved": 0,
+     "measured": 0,
+     "by_status": {
+      "incorrect": 2
+     }
+    },
+    "candidates": [
+     {
+      "id": "w0.0",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": null,
+      "status": "incorrect",
+      "proved": false,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 353.922
+     },
+     {
+      "id": "w0.1",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w0.0",
+      "status": "incorrect",
+      "proved": false,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 437.748
+     }
+    ],
+    "candidates_omitted": 0
+   },
+   "validation": {
+    "verdict": "no verified implementation",
+    "claim": "no_candidate",
+    "fastest_compatible": "cached-split",
+    "median_speedup": null,
+    "clear_win": null,
+    "cases": [
+     "fast",
+     "cancel",
+     "subnormal",
+     "overflow",
+     "special",
+     "random:1",
+     "bits:2",
+     "random:17933481312131110130",
+     "bits:437357009601994601"
+    ],
+    "simulator_runs": 28,
+    "winner": null,
+    "freeze_error": null,
+    "implementations": {
+     "baseline-split": {
+      "status": "qualified",
+      "proved": true,
+      "validated": true,
+      "cycles": 7199,
+      "samples": [
+       7198,
+       7198,
+       7199,
+       7199,
+       7200
+      ],
+      "spread": 0.0002778163633838033
+     },
+     "cached-split": {
+      "status": "qualified",
+      "proved": true,
+      "validated": true,
+      "cycles": 7193,
+      "samples": [
+       7193,
+       7197,
+       7197,
+       7190,
+       7193
+      ],
+      "spread": 0.0009731683581259558
+     }
+    },
+    "attempt": 1
+   },
+   "speed": {
+    "qualifying": false,
+    "label": "no verified implementation",
+    "workload_kind": "debug",
+    "nonqualifying_timing_samples": []
+   },
+   "tokens_all_attempts": 495269
+  },
+  {
+   "id": "small-independent",
+   "workload": "small",
+   "tile": [
+    2,
+    3,
+    2
+   ],
+   "strategy": "independent",
+   "workers": 2,
+   "status": "complete",
+   "attempts": [
+    {
+     "n": 1,
+     "kind": "search",
+     "source_attempt": null,
+     "work": "compiler/.work/bench-pilot/runs/small-independent-a1",
+     "argv": [
+      "./run",
+      "search",
+      "--strategy",
+      "independent",
+      "--workers",
+      "2",
+      "--tile",
+      "2,3,2",
+      "--feedback",
+      "deep",
+      "--tokens",
+      "500000",
+      "--launches",
+      "50",
+      "--seconds",
+      "7200.0",
+      "--repeats",
+      "5",
+      "--transport",
+      "auto",
+      "--call-timeout",
+      "600.0",
+      "--max-output",
+      "16384",
+      "--context-tokens",
+      "32000",
+      "--cases",
+      "compiler/.work/bench-pilot/cases-small.json",
+      "--work",
+      "compiler/.work/bench-pilot/runs/small-independent-a1"
+     ],
+     "started": "2026-12-16T11:00:45+00:00",
+     "finished": "2026-12-16T11:09:05+00:00",
+     "wall_s": 500.1,
+     "exit": 0,
+     "status": "complete",
+     "killed_by": null,
+     "concurrent_arms": 3,
+     "memory_peak_mb": 1614,
+     "oom_kills": 0,
+     "spend": {
+      "source": "search.json",
+      "tokens_used": 492949,
+      "input": 428161,
+      "output": 64788,
+      "unknown_usage_calls": 0,
+      "model_calls": 33,
+      "launches": 0
+     }
+    }
+   ],
+   "retried_after_spend": false,
+   "resource_limited": false,
+   "search": {
+    "stop_reason": "tokens",
+    "error": null,
+    "slot_outcomes": [
+     "tokens",
+     "tokens"
+    ],
+    "tokens": {
+     "limit": 500000,
+     "used": 492949,
+     "input": 428161,
+     "output": 64788,
+     "unknown_usage_calls": 0,
+     "overrun_calls": 0
+    },
+    "launches": {
+     "limit": 50,
+     "used": 0,
+     "refused": 0,
+     "by_worker": {}
+    },
+    "seconds": {
+     "limit": 7200.0,
+     "elapsed": 364.431
+    },
+    "inference_calls": 33,
+    "failed_calls": 0,
+    "tool_calls": 34,
+    "invalid_calls": 1,
+    "tool_errors": 0,
+    "compactions": 0,
+    "sessions": 2,
+    "trajectories": 2,
+    "submissions": 6,
+    "proved": 4,
+    "qualifying": 0,
+    "proof_rate": 0.6666666666666666,
+    "first_proved_s": 311.839,
+    "candidate_status_counts": {
+     "build_failed": 4,
+     "incorrect": 1,
+     "unproved": 1
+    },
+    "proof_failures": 2,
+    "best_id": null,
+    "campaign": {
+     "feedback": "deep",
+     "workers": 2,
+     "submissions": 6,
+     "evaluated": 6,
+     "deduplicated": 0,
+     "launches": 0,
+     "diagnoses": 0,
+     "proved": 4,
+     "measured": 0,
+     "by_status": {
+      "incorrect": 1,
+      "unproved": 1,
+      "build_failed": 4
+     },
+     "first_proof_seconds": 311.845
+    },
+    "candidates": [
+     {
+      "id": "w0.0",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": null,
+      "status": "incorrect",
+      "proved": false,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 245.672
+     },
+     {
+      "id": "w1.0",
+      "worker": 1,
+      "trajectory": 2,
+      "parent": null,
+      "status": "unproved",
+      "proved": false,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 253.395
+     },
+     {
+      "id": "w0.1",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w0.0",
+      "status": "build_failed",
+      "proved": true,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 311.839
+     },
+     {
+      "id": "w0.2",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w0.1",
+      "status": "build_failed",
+      "proved": true,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 322.66
+     },
+     {
+      "id": "w0.3",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w0.2",
+      "status": "build_failed",
+      "proved": true,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 353.343
+     },
+     {
+      "id": "w0.4",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w0.3",
+      "status": "build_failed",
+      "proved": true,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 364.429
+     }
+    ],
+    "candidates_omitted": 0
+   },
+   "validation": {
+    "verdict": "no verified implementation",
+    "claim": "no_candidate",
+    "fastest_compatible": "cached-split",
+    "median_speedup": null,
+    "clear_win": null,
+    "cases": [
+     "fast",
+     "cancel",
+     "subnormal",
+     "overflow",
+     "special",
+     "random:1",
+     "bits:2",
+     "random:17933481312131110130",
+     "bits:437357009601994601"
+    ],
+    "simulator_runs": 28,
+    "winner": null,
+    "freeze_error": null,
+    "implementations": {
+     "baseline-split": {
+      "status": "qualified",
+      "proved": true,
+      "validated": true,
+      "cycles": 7200,
+      "samples": [
+       7200,
+       7204,
+       7205,
+       7196,
+       7189
+      ],
+      "spread": 0.0022222222222222222
+     },
+     "cached-split": {
+      "status": "qualified",
+      "proved": true,
+      "validated": true,
+      "cycles": 7190,
+      "samples": [
+       7190,
+       7192,
+       7189,
+       7197,
+       7188
+      ],
+      "spread": 0.0012517385257301808
+     }
+    },
+    "attempt": 1
+   },
+   "speed": {
+    "qualifying": false,
+    "label": "no verified implementation",
+    "workload_kind": "debug",
+    "nonqualifying_timing_samples": []
+   },
+   "tokens_all_attempts": 492949
+  },
+  {
+   "id": "small-shared",
+   "workload": "small",
+   "tile": [
+    2,
+    3,
+    2
+   ],
+   "strategy": "shared",
+   "workers": 2,
+   "status": "complete",
+   "attempts": [
+    {
+     "n": 1,
+     "kind": "search",
+     "source_attempt": null,
+     "work": "compiler/.work/bench-pilot/runs/small-shared-a1",
+     "argv": [
+      "./run",
+      "search",
+      "--strategy",
+      "shared",
+      "--workers",
+      "2",
+      "--tile",
+      "2,3,2",
+      "--feedback",
+      "deep",
+      "--tokens",
+      "500000",
+      "--launches",
+      "50",
+      "--seconds",
+      "7200.0",
+      "--repeats",
+      "5",
+      "--transport",
+      "auto",
+      "--call-timeout",
+      "600.0",
+      "--max-output",
+      "16384",
+      "--context-tokens",
+      "32000",
+      "--cases",
+      "compiler/.work/bench-pilot/cases-small.json",
+      "--work",
+      "compiler/.work/bench-pilot/runs/small-shared-a1"
+     ],
+     "started": "2026-12-16T11:00:45+00:00",
+     "finished": "2026-12-16T11:09:55+00:00",
+     "wall_s": 550.2,
+     "exit": 0,
+     "status": "complete",
+     "killed_by": null,
+     "concurrent_arms": 3,
+     "memory_peak_mb": 1809,
+     "oom_kills": 0,
+     "spend": {
+      "source": "search.json",
+      "tokens_used": 483305,
+      "input": 416632,
+      "output": 66673,
+      "unknown_usage_calls": 0,
+      "model_calls": 33,
+      "launches": 1
+     }
+    }
+   ],
+   "retried_after_spend": false,
+   "resource_limited": false,
+   "search": {
+    "stop_reason": "tokens",
+    "error": null,
+    "slot_outcomes": [
+     "tokens",
+     "tokens"
+    ],
+    "tokens": {
+     "limit": 500000,
+     "used": 483305,
+     "input": 416632,
+     "output": 66673,
+     "unknown_usage_calls": 0,
+     "overrun_calls": 0
+    },
+    "launches": {
+     "limit": 50,
+     "used": 1,
+     "refused": 0,
+     "by_worker": {
+      "1": 1
+     }
+    },
+    "seconds": {
+     "limit": 7200.0,
+     "elapsed": 373.043
+    },
+    "inference_calls": 33,
+    "failed_calls": 0,
+    "tool_calls": 35,
+    "invalid_calls": 0,
+    "tool_errors": 0,
+    "compactions": 0,
+    "sessions": 2,
+    "trajectories": 2,
+    "submissions": 2,
+    "proved": 1,
+    "qualifying": 1,
+    "proof_rate": 0.5,
+    "first_proved_s": 373.041,
+    "candidate_status_counts": {
+     "incorrect": 1,
+     "measured": 1
+    },
+    "proof_failures": 1,
+    "best_id": "w1.1",
+    "campaign": {
+     "feedback": "deep",
+     "workers": 2,
+     "submissions": 2,
+     "evaluated": 2,
+     "deduplicated": 0,
+     "launches": 1,
+     "diagnoses": 0,
+     "proved": 1,
+     "measured": 1,
+     "by_status": {
+      "incorrect": 1,
+      "measured": 1
+     },
+     "first_proof_seconds": 373.047,
+     "first_measured_seconds": 373.047,
+     "best": {
+      "id": "w1.1",
+      "cycles": 7193
+     }
+    },
+    "candidates": [
+     {
+      "id": "w1.0",
+      "worker": 1,
+      "trajectory": 2,
+      "parent": null,
+      "status": "incorrect",
+      "proved": false,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 290.338
+     },
+     {
+      "id": "w1.1",
+      "worker": 1,
+      "trajectory": 2,
+      "parent": "w1.0",
+      "status": "measured",
+      "proved": true,
+      "validated": true,
+      "cycles": 7193,
+      "duplicate_of": null,
+      "submitted_s": 373.041
+     }
+    ],
+    "candidates_omitted": 0
+   },
+   "validation": {
+    "verdict": "tie with cached-split (samples overlap)",
+    "claim": "tie",
+    "fastest_compatible": "cached-split",
+    "median_speedup": 1.0,
+    "clear_win": false,
+    "cases": [
+     "fast",
+     "cancel",
+     "subnormal",
+     "overflow",
+     "special",
+     "random:1",
+     "bits:2",
+     "random:17933481312131110130",
+     "bits:437357009601994601"
+    ],
+    "simulator_runs": 42,
+    "winner": {
+     "ir_hash": "b4eff6c9ad0720c498c656709f0a1fe2b2ab188cdf5082298cbe51d946f3f3cd",
+     "checked_sha256": "4f443efc2d2f8707f211f8af2bd419eebfd316a64f0f924498086ea9c0078b77",
+     "search_cycles": 7193
+    },
+    "freeze_error": null,
+    "implementations": {
+     "baseline-split": {
+      "status": "qualified",
+      "proved": true,
+      "validated": true,
+      "cycles": 7199,
+      "samples": [
+       7222,
+       7201,
+       7198,
+       7197,
+       7199
+      ],
+      "spread": 0.003472704542297541
+     },
+     "cached-split": {
+      "status": "qualified",
+      "proved": true,
+      "validated": true,
+      "cycles": 7192,
+      "samples": [
+       7192,
+       7191,
+       7191,
+       7193,
+       7193
+      ],
+      "spread": 0.00027808676307007786
+     },
+     "candidate": {
+      "status": "qualified",
+      "proved": true,
+      "validated": true,
+      "cycles": 7192,
+      "samples": [
+       7192,
+       7194,
+       7189,
+       7190,
+       7194
+      ],
+      "spread": 0.0006952169076751947
+     }
+    },
+    "attempt": 1
+   },
+   "speed": {
+    "qualifying": true,
+    "label": "tie",
+    "median_speedup": 1.0,
+    "clear_win": false,
+    "workload_kind": "debug"
+   },
+   "tokens_all_attempts": 483305
+  },
+  {
+   "id": "large-serial",
+   "workload": "large",
+   "tile": [
+    6,
+    6,
+    6
+   ],
+   "strategy": "serial",
+   "workers": 1,
+   "status": "complete",
+   "attempts": [
+    {
+     "n": 1,
+     "kind": "search",
+     "source_attempt": null,
+     "work": "compiler/.work/bench-pilot/runs/large-serial-a1",
+     "argv": [
+      "./run",
+      "search",
+      "--strategy",
+      "serial",
+      "--tile",
+      "6,6,6",
+      "--feedback",
+      "deep",
+      "--tokens",
+      "500000",
+      "--launches",
+      "50",
+      "--seconds",
+      "7200.0",
+      "--repeats",
+      "5",
+      "--transport",
+      "auto",
+      "--call-timeout",
+      "600.0",
+      "--max-output",
+      "16384",
+      "--context-tokens",
+      "32000",
+      "--cases",
+      "compiler/.work/bench-pilot/cases-large.json",
+      "--work",
+      "compiler/.work/bench-pilot/runs/large-serial-a1"
+     ],
+     "started": "2026-12-16T11:18:26+00:00",
+     "finished": "2026-12-16T11:31:51+00:00",
+     "wall_s": 805.2,
+     "exit": 0,
+     "status": "complete",
+     "killed_by": null,
+     "concurrent_arms": 3,
+     "memory_peak_mb": 1142,
+     "oom_kills": 0,
+     "spend": {
+      "source": "search.json",
+      "tokens_used": 476316,
+      "input": 443215,
+      "output": 33101,
+      "unknown_usage_calls": 0,
+      "model_calls": 28,
+      "launches": 0
+     }
+    }
+   ],
+   "retried_after_spend": false,
+   "resource_limited": false,
+   "search": {
+    "stop_reason": "tokens",
+    "error": null,
+    "slot_outcomes": [
+     "tokens"
+    ],
+    "tokens": {
+     "limit": 500000,
+     "used": 476316,
+     "input": 443215,
+     "output": 33101,
+     "unknown_usage_calls": 0,
+     "overrun_calls": 0
+    },
+    "launches": {
+     "limit": 50,
+     "used": 0,
+     "refused": 0,
+     "by_worker": {}
+    },
+    "seconds": {
+     "limit": 7200.0,
+     "elapsed": 411.487
+    },
+    "inference_calls": 28,
+    "failed_calls": 0,
+    "tool_calls": 29,
+    "invalid_calls": 0,
+    "tool_errors": 0,
+    "compactions": 0,
+    "sessions": 1,
+    "trajectories": 1,
+    "submissions": 9,
+    "proved": 3,
+    "qualifying": 0,
+    "proof_rate": 0.3333333333333333,
+    "first_proved_s": 216.068,
+    "candidate_status_counts": {
+     "build_failed": 3,
+     "incorrect": 6
+    },
+    "proof_failures": 6,
+    "best_id": null,
+    "campaign": {
+     "feedback": "deep",
+     "workers": 1,
+     "submissions": 9,
+     "evaluated": 9,
+     "deduplicated": 0,
+     "launches": 0,
+     "diagnoses": 0,
+     "proved": 3,
+     "measured": 0,
+     "by_status": {
+      "build_failed": 3,
+      "incorrect": 6
+     },
+     "first_proof_seconds": 216.075
+    },
+    "candidates": [
+     {
+      "id": "w0.0",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": null,
+      "status": "build_failed",
+      "proved": true,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 216.068
+     },
+     {
+      "id": "w0.1",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w0.0",
+      "status": "build_failed",
+      "proved": true,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 251.826
+     },
+     {
+      "id": "w0.2",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w0.1",
+      "status": "incorrect",
+      "proved": false,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 306.772
+     },
+     {
+      "id": "w0.3",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w0.2",
+      "status": "incorrect",
+      "proved": false,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 316.871
+     },
+     {
+      "id": "w0.4",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w0.3",
+      "status": "incorrect",
+      "proved": false,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 324.631
+     },
+     {
+      "id": "w0.5",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w0.4",
+      "status": "incorrect",
+      "proved": false,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 334.111
+     },
+     {
+      "id": "w0.6",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w0.5",
+      "status": "incorrect",
+      "proved": false,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 350.291
+     },
+     {
+      "id": "w0.7",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w0.6",
+      "status": "build_failed",
+      "proved": true,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 376.356
+     },
+     {
+      "id": "w0.8",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w0.7",
+      "status": "incorrect",
+      "proved": false,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 404.774
+     }
+    ],
+    "candidates_omitted": 0
+   },
+   "validation": {
+    "verdict": "no verified implementation",
+    "claim": "no_candidate",
+    "fastest_compatible": "cached-split",
+    "median_speedup": null,
+    "clear_win": null,
+    "cases": [
+     "fast",
+     "cancel",
+     "subnormal",
+     "overflow",
+     "special",
+     "random:1",
+     "bits:2",
+     "random:14097192075803912938",
+     "bits:2673212281952882963"
+    ],
+    "simulator_runs": 28,
+    "winner": null,
+    "freeze_error": null,
+    "implementations": {
+     "baseline-split": {
+      "status": "qualified",
+      "proved": true,
+      "validated": true,
+      "cycles": 14542,
+      "samples": [
+       14539,
+       14548,
+       14542,
+       14542,
+       14549
+      ],
+      "spread": 0.0006876633200385092
+     },
+     "cached-split": {
+      "status": "qualified",
+      "proved": true,
+      "validated": true,
+      "cycles": 13816,
+      "samples": [
+       13813,
+       13818,
+       13812,
+       13816,
+       13816
+      ],
+      "spread": 0.00043427909669947886
+     }
+    },
+    "attempt": 1
+   },
+   "speed": {
+    "qualifying": false,
+    "label": "no verified implementation",
+    "workload_kind": "weak_signal",
+    "nonqualifying_timing_samples": []
+   },
+   "tokens_all_attempts": 476316
+  },
+  {
+   "id": "large-independent",
+   "workload": "large",
+   "tile": [
+    6,
+    6,
+    6
+   ],
+   "strategy": "independent",
+   "workers": 2,
+   "status": "complete",
+   "attempts": [
+    {
+     "n": 1,
+     "kind": "search",
+     "source_attempt": null,
+     "work": "compiler/.work/bench-pilot/runs/large-independent-a1",
+     "argv": [
+      "./run",
+      "search",
+      "--strategy",
+      "independent",
+      "--workers",
+      "2",
+      "--tile",
+      "6,6,6",
+      "--feedback",
+      "deep",
+      "--tokens",
+      "500000",
+      "--launches",
+      "50",
+      "--seconds",
+      "7200.0",
+      "--repeats",
+      "5",
+      "--transport",
+      "auto",
+      "--call-timeout",
+      "600.0",
+      "--max-output",
+      "16384",
+      "--context-tokens",
+      "32000",
+      "--cases",
+      "compiler/.work/bench-pilot/cases-large.json",
+      "--work",
+      "compiler/.work/bench-pilot/runs/large-independent-a1"
+     ],
+     "started": "2026-12-16T11:18:26+00:00",
+     "finished": "2026-12-16T11:30:46+00:00",
+     "wall_s": 740.2,
+     "exit": 0,
+     "status": "complete",
+     "killed_by": null,
+     "concurrent_arms": 3,
+     "memory_peak_mb": 1130,
+     "oom_kills": 0,
+     "spend": {
+      "source": "search.json",
+      "tokens_used": 481976,
+      "input": 413410,
+      "output": 68566,
+      "unknown_usage_calls": 0,
+      "model_calls": 39,
+      "launches": 0
+     }
+    }
+   ],
+   "retried_after_spend": false,
+   "resource_limited": false,
+   "search": {
+    "stop_reason": "tokens",
+    "error": null,
+    "slot_outcomes": [
+     "tokens",
+     "tokens"
+    ],
+    "tokens": {
+     "limit": 500000,
+     "used": 481976,
+     "input": 413410,
+     "output": 68566,
+     "unknown_usage_calls": 0,
+     "overrun_calls": 0
+    },
+    "launches": {
+     "limit": 50,
+     "used": 0,
+     "refused": 0,
+     "by_worker": {}
+    },
+    "seconds": {
+     "limit": 7200.0,
+     "elapsed": 353.186
+    },
+    "inference_calls": 39,
+    "failed_calls": 0,
+    "tool_calls": 39,
+    "invalid_calls": 1,
+    "tool_errors": 0,
+    "compactions": 0,
+    "sessions": 2,
+    "trajectories": 2,
+    "submissions": 6,
+    "proved": 0,
+    "qualifying": 0,
+    "proof_rate": 0.0,
+    "first_proved_s": null,
+    "candidate_status_counts": {
+     "incorrect": 6
+    },
+    "proof_failures": 6,
+    "best_id": null,
+    "campaign": {
+     "feedback": "deep",
+     "workers": 2,
+     "submissions": 6,
+     "evaluated": 6,
+     "deduplicated": 0,
+     "launches": 0,
+     "diagnoses": 0,
+     "proved": 0,
+     "measured": 0,
+     "by_status": {
+      "incorrect": 6
+     }
+    },
+    "candidates": [
+     {
+      "id": "w0.0",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": null,
+      "status": "incorrect",
+      "proved": false,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 36.382
+     },
+     {
+      "id": "w0.1",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w0.0",
+      "status": "incorrect",
+      "proved": false,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 102.046
+     },
+     {
+      "id": "w0.2",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w0.1",
+      "status": "incorrect",
+      "proved": false,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 141.342
+     },
+     {
+      "id": "w0.3",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w0.2",
+      "status": "incorrect",
+      "proved": false,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 177.078
+     },
+     {
+      "id": "w0.4",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w0.3",
+      "status": "incorrect",
+      "proved": false,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 204.401
+     },
+     {
+      "id": "w0.5",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w0.4",
+      "status": "incorrect",
+      "proved": false,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 246.025
+     }
+    ],
+    "candidates_omitted": 0
+   },
+   "validation": {
+    "verdict": "no verified implementation",
+    "claim": "no_candidate",
+    "fastest_compatible": "cached-split",
+    "median_speedup": null,
+    "clear_win": null,
+    "cases": [
+     "fast",
+     "cancel",
+     "subnormal",
+     "overflow",
+     "special",
+     "random:1",
+     "bits:2",
+     "random:14097192075803912938",
+     "bits:2673212281952882963"
+    ],
+    "simulator_runs": 28,
+    "winner": null,
+    "freeze_error": null,
+    "implementations": {
+     "baseline-split": {
+      "status": "qualified",
+      "proved": true,
+      "validated": true,
+      "cycles": 14543,
+      "samples": [
+       14543,
+       14553,
+       14541,
+       14559,
+       14539
+      ],
+      "spread": 0.001375232070411882
+     },
+     "cached-split": {
+      "status": "qualified",
+      "proved": true,
+      "validated": true,
+      "cycles": 13812,
+      "samples": [
+       13811,
+       13809,
+       13813,
+       13812,
+       13812
+      ],
+      "spread": 0.0002896032435563278
+     }
+    },
+    "attempt": 1
+   },
+   "speed": {
+    "qualifying": false,
+    "label": "no verified implementation",
+    "workload_kind": "weak_signal",
+    "nonqualifying_timing_samples": []
+   },
+   "tokens_all_attempts": 481976
+  },
+  {
+   "id": "large-shared",
+   "workload": "large",
+   "tile": [
+    6,
+    6,
+    6
+   ],
+   "strategy": "shared",
+   "workers": 2,
+   "status": "complete",
+   "attempts": [
+    {
+     "n": 1,
+     "kind": "search",
+     "source_attempt": null,
+     "work": "compiler/.work/bench-pilot/runs/large-shared-a1",
+     "argv": [
+      "./run",
+      "search",
+      "--strategy",
+      "shared",
+      "--workers",
+      "2",
+      "--tile",
+      "6,6,6",
+      "--feedback",
+      "deep",
+      "--tokens",
+      "500000",
+      "--launches",
+      "50",
+      "--seconds",
+      "7200.0",
+      "--repeats",
+      "5",
+      "--transport",
+      "auto",
+      "--call-timeout",
+      "600.0",
+      "--max-output",
+      "16384",
+      "--context-tokens",
+      "32000",
+      "--cases",
+      "compiler/.work/bench-pilot/cases-large.json",
+      "--work",
+      "compiler/.work/bench-pilot/runs/large-shared-a1"
+     ],
+     "started": "2026-12-16T11:18:26+00:00",
+     "finished": "2026-12-16T11:29:56+00:00",
+     "wall_s": 690.2,
+     "exit": 0,
+     "status": "complete",
+     "killed_by": null,
+     "concurrent_arms": 3,
+     "memory_peak_mb": 1355,
+     "oom_kills": 0,
+     "spend": {
+      "source": "search.json",
+      "tokens_used": 484687,
+      "input": 422152,
+      "output": 62535,
+      "unknown_usage_calls": 0,
+      "model_calls": 36,
+      "launches": 0
+     }
+    }
+   ],
+   "retried_after_spend": false,
+   "resource_limited": false,
+   "search": {
+    "stop_reason": "tokens",
+    "error": null,
+    "slot_outcomes": [
+     "tokens",
+     "tokens"
+    ],
+    "tokens": {
+     "limit": 500000,
+     "used": 484687,
+     "input": 422152,
+     "output": 62535,
+     "unknown_usage_calls": 0,
+     "overrun_calls": 0
+    },
+    "launches": {
+     "limit": 50,
+     "used": 0,
+     "refused": 0,
+     "by_worker": {}
+    },
+    "seconds": {
+     "limit": 7200.0,
+     "elapsed": 301.45
+    },
+    "inference_calls": 36,
+    "failed_calls": 0,
+    "tool_calls": 43,
+    "invalid_calls": 0,
+    "tool_errors": 0,
+    "compactions": 0,
+    "sessions": 2,
+    "trajectories": 2,
+    "submissions": 4,
+    "proved": 4,
+    "qualifying": 0,
+    "proof_rate": 1.0,
+    "first_proved_s": 208.365,
+    "candidate_status_counts": {
+     "build_failed": 4
+    },
+    "proof_failures": 0,
+    "best_id": null,
+    "campaign": {
+     "feedback": "deep",
+     "workers": 2,
+     "submissions": 4,
+     "evaluated": 4,
+     "deduplicated": 0,
+     "launches": 0,
+     "diagnoses": 0,
+     "proved": 4,
+     "measured": 0,
+     "by_status": {
+      "build_failed": 4
+     },
+     "first_proof_seconds": 208.373
+    },
+    "candidates": [
+     {
+      "id": "w1.0",
+      "worker": 1,
+      "trajectory": 2,
+      "parent": null,
+      "status": "build_failed",
+      "proved": true,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 208.365
+     },
+     {
+      "id": "w1.1",
+      "worker": 1,
+      "trajectory": 2,
+      "parent": "w1.0",
+      "status": "build_failed",
+      "proved": true,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 241.061
+     },
+     {
+      "id": "w1.2",
+      "worker": 1,
+      "trajectory": 2,
+      "parent": "w1.1",
+      "status": "build_failed",
+      "proved": true,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 287.692
+     },
+     {
+      "id": "w0.0",
+      "worker": 0,
+      "trajectory": 1,
+      "parent": "w1.1",
+      "status": "build_failed",
+      "proved": true,
+      "validated": false,
+      "cycles": null,
+      "duplicate_of": null,
+      "submitted_s": 289.423
+     }
+    ],
+    "candidates_omitted": 0
+   },
+   "validation": {
+    "verdict": "no verified implementation",
+    "claim": "no_candidate",
+    "fastest_compatible": "cached-split",
+    "median_speedup": null,
+    "clear_win": null,
+    "cases": [
+     "fast",
+     "cancel",
+     "subnormal",
+     "overflow",
+     "special",
+     "random:1",
+     "bits:2",
+     "random:14097192075803912938",
+     "bits:2673212281952882963"
+    ],
+    "simulator_runs": 28,
+    "winner": null,
+    "freeze_error": null,
+    "implementations": {
+     "baseline-split": {
+      "status": "qualified",
+      "proved": true,
+      "validated": true,
+      "cycles": 14545,
+      "samples": [
+       14545,
+       14543,
+       14544,
+       14547,
+       14564
+      ],
+      "spread": 0.0014437951185974562
+     },
+     "cached-split": {
+      "status": "qualified",
+      "proved": true,
+      "validated": true,
+      "cycles": 13815,
+      "samples": [
+       13810,
+       13846,
+       13817,
+       13815,
+       13810
+      ],
+      "spread": 0.0026058631921824105
+     }
+    },
+    "attempt": 1
+   },
+   "speed": {
+    "qualifying": false,
+    "label": "no verified implementation",
+    "workload_kind": "weak_signal",
+    "nonqualifying_timing_samples": []
+   },
+   "tokens_all_attempts": 484687
+  }
+ ]
+}

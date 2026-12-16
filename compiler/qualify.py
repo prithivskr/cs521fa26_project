@@ -42,11 +42,12 @@ from pathlib import Path
 
 from agentic import proof, target
 from agentic.evaluate import compare
-from agentic.proof import ROOT, Shape, save
+from agentic.jobs.matmul import DEFAULT_TILE, GRID, Shape, matmul_job
+from agentic.proof import ROOT, save
 
 WORK = ROOT / '.work'
 RESULTS = ROOT / 'qualification_results.json'
-SMALL: Shape = (2, 3, 2)
+SMALL: Shape = DEFAULT_TILE
 # Ascending by multiply-adds per PE. Escalation stops at the first rung passing
 # every gate (or the first rung whose references are unusable).
 LADDER: tuple[Shape, ...] = (SMALL, (4, 4, 4), (6, 6, 6), (8, 8, 8), (12, 12, 12), (16, 16, 16))
@@ -59,10 +60,9 @@ ARM_SECONDS, ARM_LAUNCHES = 7200.0, 50
 # workload is the smallest qualifying rung above SMALL.
 CRITERIA = {
     'compatible': 'at least one adapted reference proves against Matmul.valid under the frozen '
-                  'proof limits, builds, and matches the spec oracle bit-for-bit (NaN payloads '
-                  'excepted) on every evaluate.compare case: oracle.FINAL_CASES plus a fresh seed',
+                  'proof limits, builds, and simulates cleanly',
     'target': 'the compatible reference with the lowest median whole-job cycle_count',
-    'evaluation_seconds_max': ARM_SECONDS / 30,  # target proof + build + one fast launch:
+    'evaluation_seconds_max': ARM_SECONDS / 30,  # target proof + build + one launch:
                                                  # at least 30 serial evaluations fit one arm
     'pe_ram_fraction_max': 0.5,     # target's largest per-PE allocated RAM: headroom for buffering
     'kernel_share_min': 0.25,       # median max-PE kernel cycles / median whole-job cycle_count
@@ -95,18 +95,18 @@ def _load(path: Path):
 
 
 def _launches(impl: Path) -> list[dict]:
-    """The interleaved fast-case timing launches of one implementation, in order.
+    """The interleaved timing launches of one implementation, in order.
 
-    evaluate.compare writes them as validation-NN-fast.json (one per repeat);
-    fast.json is the initial qualification launch and only a fallback when no
+    evaluate.compare writes them as sample-NN.json (one per repeat);
+    run.json is the initial qualification launch and only a fallback when no
     timed repeats exist. ``entry['samples']`` corresponds to the timed repeats.
     """
-    runs = [_load(p) for p in sorted(impl.glob('validation-*-fast.json'),
+    runs = [_load(p) for p in sorted(impl.glob('sample-*.json'),
                                      key=lambda p: int(p.stem.split('-')[1]))]
-    runs = [run for run in runs if run and run.get('ok') and run.get('case') == 'fast']
+    runs = [run for run in runs if run and run.get('ok')]
     if not runs:
-        first = _load(impl / 'fast.json')
-        runs = [first] if first and first.get('ok') and first.get('case') == 'fast' else []
+        first = _load(impl / 'run.json')
+        runs = [first] if first and first.get('ok') else []
     return runs
 
 
@@ -120,8 +120,6 @@ def measure(impl: Path, entry: dict) -> dict:
     record['ir_sha256'] = entry.get('ir_hash')
     if entry.get('error'):
         record['error'] = _sanitize(entry['error'])[:400]
-    cases = entry.get('cases') or {}
-    record['cases'] = {case: value.get('status') for case, value in cases.items()}
     seconds = entry.get('seconds') or {}  # evaluate: proof, build, simulate, profile
     record['seconds'] = {key: round(value, 1) for key, value in seconds.items()
                          if isinstance(value, (int, float))}
@@ -144,9 +142,6 @@ def measure(impl: Path, entry: dict) -> dict:
     build = _load(impl / 'device' / 'build.json')
     if build:
         record['build_seconds'] = {key: round(value, 1) for key, value in build.get('seconds', {}).items()}
-        abi = build.get('output_abi') or {}
-        record['target_output_abi'] = {key: abi.get(key) for key in
-                                       ('name', 'version', 'sha256', 'canonical_nan') if key in abi}
     profile = _load(impl / 'profile.json')
     if profile is not None:
         record['profile'] = profile_summary(profile)
@@ -277,9 +272,9 @@ def calibrate(work: Path, ladder: tuple[Shape, ...] = LADDER, repeats: int = REP
               deep: bool = True, log=print) -> dict:
     """Run the ladder in ``work`` (a new directory below compiler/.work) and select a workload."""
     started = time.monotonic()
-    lib = proof.prepare(work)
+    lib = proof.prepare(work, matmul_job(SMALL))
     log(f'controls at {_tag(SMALL)}: positive and negative proof controls (no SDK)')
-    from agentic.controls import controls
+    from agentic.jobs.matmul.controls import controls
     checked = controls(lib, work / 'controls', SMALL)
     control_record = {'tile': list(SMALL), 'ok': checked.get('ok'),
                       'controls': {name: {'expect': entry.get('expect'), 'met': entry.get('met'),
@@ -305,14 +300,15 @@ def calibrate(work: Path, ladder: tuple[Shape, ...] = LADDER, repeats: int = REP
                                   for label, entry in proved.get('implementations', {}).items()}
         else:
             log(f'rung {tag}: proving, building and validating both references ({repeats} repeats)')
-            report = compare(lib, work / tag / 'qualify', shape, None, repeats)
+            job = matmul_job(shape)
+            report = compare(lib, work / tag / 'qualify', job, None, repeats)
             refs = {}
             for label, entry in report['implementations'].items():
                 impl = work / tag / 'qualify' / label
-                if entry.get('proved') and (impl / 'fast.json').is_file() and _load(impl / 'fast.json').get('ok'):
+                if entry.get('proved') and (impl / 'run.json').is_file() and _load(impl / 'run.json').get('ok'):
                     _profile(impl)
                 refs[label] = measure(impl, entry)
-            rung.update(cases=report.get('cases'), claim=report.get('claim'),
+            rung.update(claim=report.get('claim'),
                         fastest_compatible=report.get('fastest_compatible'), references=refs)
             sim = [label for label, record in refs.items() if record.get('fast')]
             if sim:
@@ -341,11 +337,11 @@ def calibrate(work: Path, ladder: tuple[Shape, ...] = LADDER, repeats: int = REP
 
 
 def _profile(impl: Path) -> None:
-    """Fast profile of the first clean fast launch (static resources, PE imbalance)."""
+    """Fast profile of the first clean launch (static resources, PE imbalance)."""
     from agentic import profile
-    fast = _load(impl / 'fast.json')
+    run = _load(impl / 'run.json')
     checked = _load(impl / 'checked.json')
-    save(impl / 'profile.json', profile.profile(impl / 'device', fast, checked))
+    save(impl / 'profile.json', profile.profile(impl / 'device', run, checked))
 
 
 def _probe(kind: str, work: Path, shape: Shape, impl: Path | None = None) -> dict:
@@ -362,8 +358,9 @@ def _probe(kind: str, work: Path, shape: Shape, impl: Path | None = None) -> dic
 def probe_main(kind: str, work: Path, shape: Shape, impl: Path | None) -> dict:
     """Child side of ``_probe``. ru_maxrss of waited-for descendants is in KiB on Linux."""
     t0 = time.monotonic()
+    job = matmul_job(shape)
     if kind == 'proof':
-        report = compare(work / 'model', work / _tag(shape) / 'proof-probe', shape, None, 1,
+        report = compare(work / 'model', work / _tag(shape) / 'proof-probe', job, None, 1,
                          proof_only=True)
         out = {'implementations': {label: {key: entry.get(key) for key in
                                            ('status', 'proved', 'ir_hash', 'error', 'seconds')}
@@ -372,7 +369,7 @@ def probe_main(kind: str, work: Path, shape: Shape, impl: Path | None) -> dict:
             if entry.get('error'):
                 entry['error'] = _sanitize(entry['error'])[:400]
     else:
-        result = target.simulate(impl / 'device', shape)
+        result = target.simulate(impl / 'device', job.abi)
         out = {'ok': result['ok'], 'status': result['status'], 'cycles': result['cycles'],
                'pe_cycles_max': max(result['pe_cycles']) if result['pe_cycles'] else None}
     out['wall_seconds'] = round(time.monotonic() - t0, 1)
@@ -384,6 +381,7 @@ def diagnose_rung(work: Path, rung: dict, log=print) -> dict:
     """Deep diagnostics on copies of the rung's compatible references; never ranks."""
     from agentic import profile
     shape = tuple(rung['shape'])
+    job = matmul_job(shape)
     tag = _tag(shape)
     findings = {}
     for label in _deep_labels(rung):
@@ -393,7 +391,7 @@ def diagnose_rung(work: Path, rung: dict, log=print) -> dict:
         for question, region in deep_regions(profile.regions(checked, impl / 'device')).items():
             copy = work / 'deep' / tag / label / question
             copy.parent.mkdir(parents=True, exist_ok=True)
-            # Keep runs/ so diagnose can compare its replay against the clean fast run.
+            # Keep runs/ so diagnose can compare its replay against the clean run.
             shutil.copytree(impl / 'device', copy, symlinks=True,
                             ignore=shutil.ignore_patterns('diagnose', 'profile', '.tmp'))
             launches = [0]
@@ -405,7 +403,7 @@ def diagnose_rung(work: Path, rung: dict, log=print) -> dict:
             log(f'deep {tag}/{label}: {question} on region {region}')
             t0 = time.monotonic()
             try:
-                finding = profile.diagnose(copy, region, checked, shape, reserve)
+                finding = profile.diagnose(copy, region, checked, job.abi, reserve)
             except (ValueError, RuntimeError, OSError) as exc:
                 finding = {'error': _sanitize(f'{type(exc).__name__}: {exc}')[:600]}
             save(copy.parent / f'{question}.json', finding)
@@ -417,11 +415,10 @@ def diagnose_rung(work: Path, rung: dict, log=print) -> dict:
 
 
 def _clean_summary(impl: Path) -> dict:
-    """The uninstrumented fast launch each diagnostic copy is compared against."""
-    fast = _load(impl / 'fast.json') or {}
-    return {'cycles': fast.get('cycles'), 'ok': fast.get('ok'),
-            'pe_cycles': fast.get('pe_cycles')}
-    return {'ranking': False, 'shape': rung['shape'], 'findings': findings}
+    """The uninstrumented launch each diagnostic copy is compared against."""
+    run = _load(impl / 'run.json') or {}
+    return {'cycles': run.get('cycles'), 'ok': run.get('ok'),
+            'pe_cycles': run.get('pe_cycles')}
 
 
 def _deep_labels(rung: dict) -> list[str]:
@@ -433,8 +430,9 @@ def _deep_labels(rung: dict) -> list[str]:
 
 def frozen(rungs: list[dict], selection: dict, repeats: int) -> dict:
     """What the search benchmark uses: tile, kind and the resources measured at that tile."""
+    abi = matmul_job(SMALL).abi
     record = {'tile': selection['shape'], 'kind': selection['kind'], 'target': selection['target'],
-              'grid': list(target.GRID), 'repeats': repeats,
+              'grid': list(abi.grid), 'repeats': repeats,
               'speed_workload': selection['kind'] in ('qualified', 'weak_signal')}
     rung = next((rung for rung in rungs if rung['shape'] == selection['shape']), None)
     if rung is None:
@@ -486,6 +484,7 @@ def _compact(value, depth: int = 0):
 def environment(work: Path) -> dict:
     model = _load(work / 'model.json') or {}
     sdk = shutil.which('cslc')
+    abi = matmul_job(SMALL).abi
     return {
         'python': platform.python_version(),
         'rocq': model.get('rocq'),
@@ -493,8 +492,9 @@ def environment(work: Path) -> dict:
         'proof_limits': {'seconds': getattr(proof, 'PROOF_SECONDS', None),
                          'memory_bytes': getattr(proof, 'PROOF_MEMORY', None)},
         'sdk': _store_name(sdk),
-        'arch': target.ARCH, 'grid': list(target.GRID), 'fabric_dims': list(target.FABRIC_DIMS),
-        'fabric_offsets': list(target.FABRIC_OFFSETS), 'sim_threads': target.SIM_THREADS,
+        'arch': target.ARCH, 'grid': list(abi.grid),
+        'fabric_dims': list(abi.effective_fabric_dims),
+        'fabric_offsets': list(abi.fabric_offsets), 'sim_threads': target.SIM_THREADS,
         'lowering': target.LOWERING,
     }
 

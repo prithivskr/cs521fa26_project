@@ -1,18 +1,20 @@
-"""Model-facing tools, the cold prompt and the candidate archive of one campaign.
+"""Model-facing tools, prompts and the candidate archive of one campaign.
 
 A :class:`Campaign` is the ``session_factory`` handed to :func:`agentic.search.search`.
 Each worker gets a private persistent :class:`~agentic.workspace.Workspace` under
 ``workspaces/<worker>``. Submissions are frozen as immutable workspace snapshots
-plus the materialized IR under ``archive/<id>``; only the compiler-owned evaluator
-can prove, build and measure them. A worker sees only its own candidates unless
-both it and the candidate's author run in a shared campaign. Nothing outside the
-archive (references, oracles, other experiments) is reachable through a tool.
+plus the materialized IR and proposed refinement proof under ``archive/<id>``.
+Only the compiler-owned evaluator can check proofs, build and measure kernels.
+A worker sees only its own candidates unless
+both it and the candidate's author run in a shared campaign, except for a measured
+SpaDA seed explicitly installed for all workers. No other references, baselines or
+experiments are reachable through a tool.
 
 Layout of ``directory`` (``model`` and ``api`` come from :func:`agentic.proof.prepare`)::
 
     model/  api/                  frozen proof model, public SpadaIR.vo
     workspaces/<worker>/          private Gallina workspace per session
-    archive/<id>/submission.json  exact snapshot, root, parent, hypothesis, prediction
+    archive/<id>/submission.json  exact snapshot, proof, root, parent, hypothesis, prediction
     archive/<id>/record.json      evaluation summary, resubmissions, diagnoses
     archive/<id>/checked.json     the proved IR (only when proved)
     archive/<id>/evaluation/      evaluate(): proposal.json, outcome.json, proof/, device/
@@ -21,30 +23,34 @@ Layout of ``directory`` (``model`` and ``api`` come from :func:`agentic.proof.pr
 
 from collections import Counter
 from collections.abc import Callable
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import threading
 import time
 
 from . import profile as profiling
-from .evaluate import evaluate
+from .evaluate import evaluate, recorded_proof
 from .ir import validate
-from .proof import Shape, digest, save
+from .job import CompiledJob, extract_contract_text
+from .proof import MAX_PROOF, MODEL, VERIF, digest, proof_context, proof_goal, save
 from .search import BudgetExhausted
 from .workspace import GUIDE, Workspace
 
 __all__ = ['FEEDBACK', 'TOOLS', 'Campaign', 'best', 'prompt', 'replay', 'tools']
 
 FEEDBACK = ('cycles', 'fast', 'deep')
-GRID = 2  # Fixed 2x2 compute rectangle.
-MAX_TEXT = 6000  # Characters of rendered IR, workspace text or syntax per tool result.
+MAX_TEXT = 6000  # Characters per source page or rendered IR view.
 MAX_ERROR = 1500
 MAX_ROWS = 40
+_SEED = 'spada'
 _CANDIDATE = re.compile(r'w\d+\.\d+\Z')
+_CSL = re.compile(r'[A-Za-z0-9_-][A-Za-z0-9_.-]*\.csl')
+_LINES = re.compile(r'([1-9][0-9]{0,8})(?:-([1-9][0-9]{0,8}))?(?:\+([0-9]{1,12}))?')
 _ABSOLUTE = re.compile(r'(?<![\w)\]])/(?:[\w.+@-]+/)+[\w.+@-]*')
-_MARKERS = ('(* BEGIN PUBLIC CONTRACT *)', '(* END PUBLIC CONTRACT *)')
 _PRIVATE_KEYS = frozenset({'artifact', 'artifacts', 'run_dir', 'detail_artifact'})
 _RETRYABLE = frozenset({'controller_error', 'budget_exhausted'})  # never deduplicated against
 
@@ -76,18 +82,35 @@ _DEFINITION = {'type': 'object', 'additionalProperties': False,
                               'body': _string('Gallina term (no "Definition", no trailing period).',
                                               20000)}}
 
+
+def _inspect_tool(optimize: bool) -> dict:
+    subjects = ['contract', 'syntax', 'example', 'workspace', 'ir', 'regions', 'candidate',
+                'model', 'context', 'proof']
+    extra = ''
+    if optimize:
+        subjects.append('csl')
+        extra = (' csl (read-only optimized SpaDA output; target "<id>" lists files, '
+                 '"<id>/<file.csl>[:offset]" reads from byte offset 0 by default; '
+                 'use the returned next target to continue).')
+    return _tool(
+        'inspect', 'Read public information. subject: contract (job, interface, structural subset); '
+        'model (list compiled Rocq sources and read-only examples, or read "<file.v>[:L[-R]]"); '
+        'context (exact Rocq prefix through Proof. for the last valid check, target "L[-R]" optional); '
+        'proof (submitted refinement tactics of a visible candidate, "<id>[:L[-R]]"). '
+        'Lines start at 1, R inclusive. Pass next as target to continue any of these pages. '
+        'syntax (workspace Gallina grammar and allowed library; target filters lines by a word); '
+        'example (an unrelated small kernel showing the syntax); workspace (your definitions at '
+        'the current revision; target = one name for its full text); ir (the IR of your last check, '
+        'or "<candidate>[:path]"; path like "body/1/compute/0/statements/2"); regions (stable region '
+        'IDs of your last check or of a candidate); candidate (a visible candidate; '
+        'target "<id>" or "<id>/<definition>").' + extra,
+        {'subject': {'type': 'string', 'enum': subjects},
+         'target': _string('Optional selector, see subject.', 200, 0)},
+        ('subject',))
+
+
 TOOLS = [
-    _tool('inspect', 'Read public information. subject: contract (job, interface, prover coverage); '
-          'syntax (workspace Gallina grammar and allowed library; target filters lines by a word); '
-          'example (an unrelated small kernel showing the syntax); workspace (your definitions at '
-          'the current revision; target = one name for its full text); ir (the IR of your last check, '
-          'or "<candidate>[:path]"; path like "body/1/compute/0/statements/2"); regions (stable region '
-          'IDs of your last check or of a candidate); candidate (a visible candidate; '
-          'target "<id>" or "<id>/<definition>").',
-          {'subject': {'type': 'string', 'enum': ['contract', 'syntax', 'example', 'workspace', 'ir',
-                                                  'regions', 'candidate']},
-           'target': _string('Optional selector, see subject.', 200, 0)},
-          ('subject',)),
+    _inspect_tool(False),
     _tool('edit', 'Replace or add named definitions in order, then remove names, against one revision. '
           'Each successful step creates a new revision; on the first failure the rest is skipped and '
           'the current revision is returned. Optional root: also run check on the result.',
@@ -96,16 +119,18 @@ TOOLS = [
            'remove': {'type': 'array', 'maxItems': 24, 'items': _string('Definition name.', 64)},
            'root': _string('Optional definition of type kernel to check afterwards.', 64)},
           ('revision',)),
-    _tool('check', 'Typecheck and materialize a revision, validate its structure against the job '
-          'interface and prover coverage, and show what changed. No simulator cost, no correctness claim.',
+    _tool('check', 'Materialize a revision, validate structure and show changes, the fixed refinement '
+          'goal and PE schedule. No proof or simulator cost. Then inspect context.',
           {'revision': _REVISION, 'root': _ROOT}, ('revision', 'root')),
-    _tool('submit', 'Freeze a revision as a candidate, prove it automatically against the contract, '
-          'then build, validate and measure it on the simulator if proved. Spends one simulator launch '
-          'when proved. Returns the candidate and its first failed gate or measured outcome.',
+    _tool('submit', 'Freeze the kernel and your Rocq proof of refinement against the fixed '
+          'specification. Check your proof; only if proved, build and spend a simulator launch to '
+          'measure. Returns the first failed gate or measured outcome. Retry unproved IR with new tactics.',
           {'revision': _REVISION, 'root': _ROOT,
+           'proof': _string('ASCII Rocq Ltac1 tactics inside Proof. ... Qed., without those delimiters. '
+                            'Use period-terminated tactics; Show. can request goal feedback.', MAX_PROOF),
            'hypothesis': _string('What this change should do and why.', 800),
            'prediction': _string('Expected measurable outcome, e.g. "proves; cycles below 900".', 300)},
-          ('revision', 'root', 'hypothesis', 'prediction')),
+          ('revision', 'root', 'proof', 'hypothesis', 'prediction')),
     _tool('profile', 'Cached measurement of a measured candidate with deltas against its parent and '
           'the best visible candidate. No simulator cost.',
           {'kernel': _KERNEL}, ('kernel',)),
@@ -123,49 +148,46 @@ TOOLS = [
 ]
 
 
-def tools(feedback: str = 'deep') -> list[dict]:
+def tools(feedback: str = 'deep', *, optimize: bool = False) -> list[dict]:
     """The tool list of one ablation arm: diagnose only with deep feedback."""
     if feedback not in FEEDBACK:
         raise ValueError(f'feedback must be one of {FEEDBACK}')
-    return [t for t in TOOLS if feedback == 'deep' or t['function']['name'] != 'diagnose']
+    return [_inspect_tool(True) if optimize and t['function']['name'] == 'inspect' else t
+            for t in TOOLS if feedback == 'deep' or t['function']['name'] != 'diagnose']
 
 
 # ---------------------------------------------------------------------------
-# Public text. No reference kernels, schedules, traces or outputs appear here.
+# Public text.
 
-def _contract(path: Path) -> str:
-    text = path.read_text()
-    start, stop = text.find(_MARKERS[0]), text.find(_MARKERS[1])
-    if start < 0 or stop < start:
-        raise RuntimeError(f'{path.name} has no public contract section')
-    return text[start + len(_MARKERS[0]):stop].strip()
-
-
-def _interface(shape: Shape) -> str:
-    mt, kt, nt = shape
-    return f'''Fixed job: C = A*B over IEEE binary32 on a {GRID}x{GRID} PE rectangle (PEs are (x,y), x,y in {{0,1}}).
-mt={mt} kt={kt} nt={nt} are LOCAL tile dimensions: each PE's a[{mt * kt}] is an mt x kt = {mt}x{kt} tile,
-b[{kt * nt}] is a kt x nt = {kt}x{nt} tile and c[{mt * nt}] is an mt x nt = {mt}x{nt} tile, all
-column-major. The global matrices are {GRID}x larger in each PE-grid direction: A is
-{GRID}mt x {GRID}kt = {GRID * mt}x{GRID * kt}, B is {GRID}kt x {GRID}nt = {GRID * kt}x{GRID * nt}, C is
-{GRID}mt x {GRID}nt = {GRID * mt}x{GRID * nt}.
+def _interface(job: CompiledJob) -> str:
+    abi = job.abi
+    w, h = abi.width, abi.height
+    field_lines = []
+    for f in abi.fields:
+        init = ('zero-initialized on entry' if f.zero_init else
+                'holds input values on entry' if f.initialized_on_entry else 'uninitialized on entry')
+        obs = 'observed output at end' if f.download else 'may be overwritten or reused as scratch'
+        field_lines.append(f'- {f.name}[{f.length}] : {f.scalar} (extern, role={f.role}; {init}; {obs})')
+    fields_block = '\n'.join(field_lines)
+    extern_names = ', '.join(f.name for f in abi.fields)
+    observed_names = ', '.join(f.name for f in abi.downloads)
+    observed_verb = 'is' if len(abi.downloads) == 1 else 'are'
+    extern_clause = 'is the only extern field' if len(abi.fields) == 1 else 'are the only extern fields'
+    return f'''Job: {job.name} on a {w}x{h} PE rectangle (PEs (x,y), x in 0..{w - 1}, y in 0..{h - 1}).
 Interface (fixed host loader and readback; no host code is yours):
-- Every PE has extern F32 1-D Place fields a[{mt * kt}], b[{kt * nt}], c[{mt * nt}], column-major:
-  a[i+k*{mt}] = A[y*{mt}+i][x*{kt}+k]   (i in 0..{mt - 1}, k in 0..{kt - 1})
-  b[k+j*{kt}] = B[y*{kt}+k][x*{nt}+j]   (k in 0..{kt - 1}, j in 0..{nt - 1})
-  and at the end c[i+j*{mt}] = C[y*{mt}+i][x*{nt}+j]   (i in 0..{mt - 1}, j in 0..{nt - 1}).
-- c holds +0.0f everywhere at start. a and b hold arbitrary f32 bits; their initial values define A and
-  B, and they may be overwritten or reused as scratch. Only c is observed at the end. Every other field
-  is private scratch with arbitrary initial contents and must be written before it is read.
-Math: C[i][j] = s[{GRID * kt}] with s[0] = +0.0f and s[k+1] = RN32(s[k] + RN32(A[i][k]*B[k][j])) for k
-ascending, round-to-nearest-even, bit-exact including signed zeros, subnormals, infinities and NaNs (NaN
-payloads may differ). No fused multiply-add, no reassociation; swapping the operands of one * or + is fine.
-Prover coverage (anything outside is "unproved", not wrong):
+{fields_block}
+- Only {observed_names} {observed_verb} observed at the end. Every other field is private scratch
+  with arbitrary initial contents and must be written before it is read.
+Correctness: the formal Rocq refinement proof over R against `{job.proof.goal_expr}` is the sole
+correctness guarantee. SpaDA lowering and cslc are trusted; simulator execution measures whole-job
+cycles on deterministic finite inputs. Reordering, reassociation, distribution and fusion are legal
+whenever you prove equality over R.
+Structural subset (unsupported features are "unproved", not wrong):
 - The kernel name is free; parameters and arguments are []. Top level holds one Place covering exactly
-  the 2x2 grid from (0,0), then Dataflow and Phase blocks (no nested phases, no MetaFor). Fields are F32
-  scalars or 1-D F32 arrays with an integer-literal length, at most 12288 words of scratch per PE; a, b,
-  c are the only extern fields; names match [A-Za-z][A-Za-z0-9_]* and are unique.
-- Compute grids use integer-literal ranges within [0,2)x[0,2); at most one compute block per PE per phase.
+  the {w}x{h} grid from (0,0), then Dataflow and Phase blocks (no nested phases, no MetaFor). Fields are F32
+  scalars or 1-D F32 arrays with an integer-literal length, at most {abi.max_words} words per PE; {extern_names}
+  {extern_clause}; names match [A-Za-z][A-Za-z0-9_]* and are unique.
+- Compute grids use integer-literal ranges within [0,{w})x[0,{h}); at most one compute block per PE per phase.
   Inside a compute block, x and y take each PE's own coordinates.
 - Streams are Relative F32 with static non-zero offsets inside the Dataflow grid (no multicast or extern
   streams, no Close); each stream has a single sender and a single receiver, sends name a declared stream
@@ -173,28 +195,27 @@ Prover coverage (anything outside is "unproved", not wrong):
 - Statements: Assign (to a scalar field or arr[index] with one index), Send (whole array or one element),
   Receive (whole array), Foreach/For/Map with one i32 index and one bounded range, Await. No Async block;
   a Send/Receive completion is awaited by the very next statement. A Map body has the form
-  x[k] = f(y[k], constants), k being the map index. Integer index arithmetic is i32 without overflow.
-- f32 Plus/Minus/Times/Divide and FusedMultiplyAdd are kept exactly as written (the contract needs
-  separate Times and Plus).
+  dst[k] = f(src[k], constants), k being the map index. Integer index arithmetic is i32 without overflow.
+- F32 literals must be finite. Plus/Minus/Times/Divide and FusedMultiplyAdd are supported.
 - Communication must be deadlock-free with zero buffering (rendezvous); every PE finishes all its phases.
   The controller derives the PE phase schedule from your communication; you do not supply it.
 
 Gates, in order: check() only elaborates the Gallina, materializes the IR and validates structure (no
-proof, no lowering, no simulator cost). submit() validates, then runs the compiler-owned prover (no
-simulator cost); only if proved does it lower to CSL, build and spend one simulator launch, then take a
+proof, no lowering, no simulator cost). submit() validates, then checks your Rocq proof (no simulator
+cost); only if proved does it lower to CSL, build and spend one simulator launch, then take a
 fast profile unless this arm is cycles-only. An invalid or unproved candidate is never lowered or
 simulated and has no profile. A proof does not guarantee that lowering, compilation or the simulator
 succeed.
 
-Lowering note (backend, not the prover): an array store destination index is evaluated during lowering.
+Lowering note (backend, not the proof): an array store destination index is evaluated during lowering.
 It works as an integer literal, a bare loop/map variable, or arithmetic on literals only; arithmetic
-involving a variable or coordinate (e.g. c[i+2*j], c[x*3+k], c[k+1]) fails lowering every time, even when
+involving a variable or coordinate (e.g. arr[i+2*j], arr[x*3+k], arr[k+1]) fails lowering every time, even when
 the kernel is proved. x and y are not folded inside store indices, and '/' between literals can produce a
 non-integer index, so avoid '/' in indices.'''
 
 
-def prompt(shape: Shape, feedback: str = 'deep') -> str:
-    """Cold system prompt: contract, interface, coverage, tools and rules. No solutions."""
+def prompt(job: CompiledJob, feedback: str = 'deep', *, optimize: bool = False) -> str:
+    """System prompt for a cold search or an optimization campaign with a measured seed."""
     if feedback not in FEEDBACK:
         raise ValueError(f'feedback must be one of {FEEDBACK}')
     measurement = {
@@ -204,25 +225,68 @@ def prompt(shape: Shape, feedback: str = 'deep') -> str:
         'deep': 'submit and profile report cycles plus per-PE latency, memory and lowering counts, '
                 'with deltas; diagnose spends one simulator launch to answer one bottleneck question.',
     }[feedback]
-    return f'''You write a SpaDA spatial-IR kernel for a Cerebras WSE-3 as named Gallina definitions in a
-private workspace. A compiler-owned prover checks every submission against the contract below; only proved
-programs reach the simulator. The goal is the lowest whole-job simulator cycle count (upload to readback)
-of a proved program that also passes target validation. You cannot approve a kernel; the controller decides.
+    start = 'inspect("syntax") for the term grammar and allowed library; inspect("example") for an unrelated kernel.'
+    rule = 'The public model and verification examples are available, not private runs or test data.'
+    if optimize:
+        seed_root = job.seed_root or 'kernel'
+        start = f'''Improve on "spada", the proved and measured SpaDA baseline. Your private workspace
+   starts at revision 1 with its editable Gallina source (root "{seed_root}"). Begin with inspect("workspace")
+   and profile("spada"). inspect("syntax") gives the grammar. inspect("ir", "spada") shows the input IR.
+   SpaDA optimizes during lowering: inspect("csl", "spada") lists its actual read-only optimized output.
+   Read slices with inspect("csl", "<id>/<file.csl>[:offset]") (byte offset starts at 0; use next to page).
+   Edit the Gallina input, not CSL. Each new proved revision goes through SpaDA again. Compare the results
+   and revise; checkout("spada") restores the baseline. Do not resubmit it unchanged.'''
+        rule = 'Use only the public model, verification examples and visible candidates.'
+    contract = extract_contract_text(job.contract_file)
+    spec_name = job.proof.spec_file.name
+    spec_mod = job.proof.spec_module
+    goal = job.proof.goal_expr
+    return f'''Write both a SpaDA spatial-IR kernel for a Cerebras WSE-3 and its Rocq refinement proof.
+Define the kernel in a private Gallina workspace. Prove directly that it implements the mathematical
+specification, not equivalence to another implementation. Minimize whole-job simulator cycles (upload
+to readback) among proved programs that lower, build and run on the simulator. The controller fixes
+the theorem and checks your tactics. There is no automatic proof or fallback.
 
-{_interface(shape)}
+Public specification ({spec_name}):
+{contract}
+
+{_interface(job)}
 
 Workflow:
-1. inspect("syntax") for the term grammar and allowed library; inspect("example") for an unrelated kernel.
+1. {start}
 2. edit(revision, definitions=[{{name, type, body}}, ...], root?) writes several helpers in one call; the
    root definition has type kernel. Prefer few, larger edits. check(revision, root) materializes the IR
-   and reports structural problems without simulator cost.
-3. submit(revision, root, hypothesis, prediction) proves, builds and measures. Identical IR is never
-   evaluated twice. A failed proof names the first failed gate; repair your program, not the contract.
-4. {measurement}
-5. history() lists the candidates visible to you as a parent graph with outcomes and the remaining budget;
-   checkout(id) branches from a candidate's exact definitions. inspect("ir"/"regions") reads IR slices.
-Rules: there are no reference kernels, prior solutions or hidden files to read. Every model token, proof
-and simulator launch is charged to one budget; stop when further work is unlikely to pay off.'''
+   and reports structural problems or the fixed goal and PE schedule (first {MAX_ROWS} steps).
+3. inspect("model") lists compiled Rocq sources and read-only verification examples. Start with
+   inspect("model", "{spec_name}") for the specification and any helper lemmas it provides. Read
+   definitions and lemmas as needed, e.g. inspect("model", "SpadaDataflow.v:1-80"). Examples are for
+   reading, not imports. After a valid check, inspect("context") shows the exact imports, reified
+   candidate, derived schedule and theorem through Proof. Reals, Lra, RealField (ring, field),
+   ListNotations, Spada and {spec_mod} are imported; workspace helpers are not in proof scope. Use
+   the returned next target to page.
+4. Prove `{goal}`: show field shapes, execution for arbitrary inputs and scratch, completion, empty
+   channels, observed outputs matching the specification over R, no off-grid tasks, race freedom and
+   deadlock freedom. Inspect `{spec_name}` for any helper lemmas it exports, and use
+   `SpadaDeadlock.kernel_check_sound` to cover the rendezvous deadlock obligation. Use `vm_compute`
+   for closed checks and `ring`, `lra` or `field` for real algebraic equalities, or unfold the
+   specification and reason about `run_phased` directly. Local assert lemmas, induction, rewriting
+   and case analysis are allowed. Keep Qed fast: state any symbolic run directly in the `run_phased`
+   form it is later matched against, and name the hypothesis in `discriminate` (`discriminate E`);
+   a bare `discriminate` with the run equation in context can take minutes.
+5. submit(revision, root, proof, hypothesis, prediction) checks your proof, then builds and measures.
+   proof is one string of ASCII Rocq Ltac1 tactics (max {MAX_PROOF} characters), each ended by a period.
+   Bullets, braces, goal selectors (all:, !:, N:, N-M:, N,M:), quoted strings and nested (* comments *)
+   are allowed.
+   Omit Proof. and Qed.; no declarations, imports, admissions or I/O. The only extra command allowed
+   is Show. to request current goals in failure feedback.
+   Inspect diagnostics and inspect("proof", "<id>") to repair a failure. Resubmit the same revision
+   with a changed proof or edit the kernel. Identical failed attempts are reused. Once the IR is
+   proved, no new proof is checked and it is not measured again.
+6. {measurement}
+7. history() lists visible candidates, outcomes and budget; checkout(id) restores definitions only.
+   inspect("ir"/"regions") reads IR slices.
+Rules: {rule} Model tokens, proof time and simulator launches share a budget; stop when further work
+is unlikely to pay off.'''
 
 
 EXAMPLE = '''Unrelated example (not the job): on a 2x1 grid, PE (0,0) sends its 4-element array u east and
@@ -301,6 +365,43 @@ def _render(node) -> str:
 
 def _clip(text: str, limit: int = MAX_TEXT, hint: str = 'select a narrower target') -> str:
     return text if len(text) <= limit else text[:limit] + f' ... [truncated; {hint}]'
+
+
+def _page(subject: str, text: str, target: str, prefix: str = '') -> dict:
+    """Exact 1-based line slices. Continue even a single very long generated Gallina line."""
+    match = _LINES.fullmatch(target or '1')
+    if not match:
+        raise ValueError('use a line number or inclusive range L-R, starting at 1')
+    first, end, offset = match.groups()
+    line, last, skip = int(first), int(end) if end else None, int(offset or 0)
+    if last and last < line:
+        raise ValueError('end line precedes start line')
+    start = 0
+    for _ in range(line - 1):
+        start = text.find('\n', start) + 1
+        if start == 0:
+            raise ValueError('line past end of source')
+    if start + skip >= len(text) or (skip and text.find('\n', start, start + skip) >= 0):
+        raise ValueError('position past end of source')
+    start += skip
+    limit = min(start + MAX_TEXT, len(text))
+    cursor = start
+    out = {'line': line}
+    while (newline := text.find('\n', cursor, limit)) >= 0:
+        cursor = newline + 1
+        if line == last:
+            limit = cursor
+            break
+        line += 1
+    else:
+        if limit < len(text):
+            # Prefer a whole line boundary. Only split when one line fills the page.
+            if cursor > start:
+                limit = cursor
+            suffix = f'+{skip + MAX_TEXT}' if cursor == start else ''
+            out['next'] = prefix + str(line) + (f'-{last}' if last else '') + suffix
+    out[subject] = text[start:limit]
+    return out
 
 
 def _resolve(ir: dict, path: str):
@@ -400,6 +501,8 @@ def _compact(value):
                 if k not in _PRIVATE_KEYS and v is not None and v != [] and v != {}}
     if isinstance(value, list):
         return [_compact(v) for v in value]
+    if isinstance(value, str):
+        return _ABSOLUTE.sub('<path>', value)
     return value
 
 
@@ -421,15 +524,15 @@ def _load(archive: Path) -> list[dict]:
     return sorted(records, key=lambda r: (r['submitted_seconds'], r['id']))
 
 
-def _fastest(records) -> dict | None:
-    ranked = [r for r in records if _eligible(r)]
-    return min(ranked, key=lambda r: r['cycles']) if ranked else None  # earliest wins ties
+def _fastest(records, *, agents_only: bool = False) -> dict | None:
+    ranked = (r for r in records if (not agents_only or r['id'] != _SEED) and _eligible(r))
+    return min(ranked, key=lambda r: r['cycles'], default=None)  # earliest wins ties
 
 
 def best(directory: Path) -> Path | None:
     """Like Campaign.best, read from a finished campaign directory on disk."""
     archive = Path(directory) / 'archive'
-    winner = _fastest(_load(archive)) if archive.is_dir() else None
+    winner = _fastest(_load(archive), agents_only=True) if archive.is_dir() else None
     return archive / winner['id'] if winner else None
 
 
@@ -439,38 +542,112 @@ def best(directory: Path) -> Path | None:
 class Campaign:
     """Session factory, archive and ranking for one search arm. Thread-safe."""
 
-    def __init__(self, directory: Path, shape: Shape, *, feedback: str = 'deep'):
+    def __init__(self, directory: Path, job: CompiledJob, *, feedback: str = 'deep'):
         if feedback not in FEEDBACK:
             raise ValueError(f'feedback must be one of {FEEDBACK}')
         self.directory = Path(directory).resolve()
-        self.shape = tuple(shape)
+        self.job = job
         self.feedback = feedback
         self.model = self.directory / 'model'
         self.api = self.directory / 'api'
-        if not (self.api / 'SpadaIR.vo').is_file() or not (self.model / 'Matmul.v').is_file():
+        offline_name = job.proof.offline.source.name if job.proof.offline is not None else None
+        self._compiled = frozenset(f'{stem}.v' for stem in (*MODEL, *job.proof.spec_modules()))
+        self._model_files = (
+            set(job.proof.model_filenames())
+            | set(job.proof.public_model_extra)
+            | {p.name for p in VERIF.glob('*.v')
+               if p.name != offline_name and not p.is_symlink() and p.is_file()}
+        ) - ({offline_name} if offline_name is not None else set())
+        spec_name = job.proof.spec_file.name
+        if not (self.api / 'SpadaIR.vo').is_file() or not self._public_source(spec_name):
             raise FileNotFoundError('directory must be prepared by proof.prepare first')
-        self.contract = _contract(self.model / 'Matmul.v') + '\n\n' + _interface(self.shape)
+        self.contract = extract_contract_text(self.model / spec_name) + '\n\n' + _interface(self.job)
         self.archive = self.directory / 'archive'
         self.archive.mkdir(exist_ok=True)
         (self.directory / 'workspaces').mkdir(exist_ok=True)
-        self.tools = tools(feedback)
         self._lock = threading.Condition()
         self._records: dict[str, dict] = {}   # id -> record (insertion order = submission order)
-        self._hashes: dict[tuple, str] = {}   # (scope, ir_hash) -> id
+        self._hashes: dict[tuple, str] = {}   # (scope, ir_hash[, failed proof hash]) -> id
         self._pending: set[tuple] = set()
         self._sessions: dict[int, 'Session'] = {}
         self._irs: dict[str, dict] = {}
-        self._diagnosing: dict[str, threading.Lock] = {}
+        self._diagnosing: dict[Path, threading.Lock] = {}
         self._started = time.monotonic()
         self._counts = Counter()
         self._first: dict[str, float] = {}
         for record in _load(self.archive):  # reopening never resets an archive
             self._records[record['id']] = record
-            if record['status'] not in _RETRYABLE:
-                scope = ('shared',) if record['shared'] else ('worker', record['worker'])
-                self._hashes[(scope, record['ir_hash'])] = record['id']
+            self._remember(record)
+        self.tools = tools(feedback, optimize=_SEED in self._records)
         if self._records:
             self._started -= max(r['submitted_seconds'] for r in self._records.values())
+
+    def _public_source(self, name: str) -> bool:
+        return (name in self._model_files and not self.model.is_symlink()
+                and not (self.model / name).is_symlink() and (self.model / name).is_file())
+
+    def _remember(self, record: dict) -> None:
+        if record['id'] == _SEED or record['status'] in _RETRYABLE:
+            return
+        key = (None if record['shared'] else record['worker'], record['ir_hash'])
+        if record['proved']:
+            self._hashes[key] = record['id']
+        elif 'proof_sha256' in record:  # legacy failures have no agent proof to match
+            self._hashes[(*key, record['proof_sha256'])] = record['id']
+
+    def _proved(self, key: tuple) -> str | None:
+        seed = self._records.get(_SEED)
+        return _SEED if seed and seed['ir_hash'] == key[1] else self._hashes.get(key)
+
+    def _freeze(self, path: Path, record: dict, snapshot: dict, proof: str | None = None) -> None:
+        fields = {name: record[name] for name in ('id', 'worker', 'parent', 'root', 'revision',
+                                                   'hypothesis', 'prediction', 'ir_hash')}
+        if record['id'] == _SEED:
+            fields['format'] = 'agentic.submission.v1'
+        else:
+            fields.update(format='agentic.submission.v2', proof=proof, proof_sha256=record['proof_sha256'])
+        save(path / 'submission.json', {
+            **fields,
+            'job': self.job.name,
+            'abi': self.job.abi.to_dict(),
+            'params': self.job.params,
+            'snapshot': snapshot,
+            'snapshot_sha256': digest(snapshot),
+        })
+
+    def install_seed(self, label: str, evaluation: Path, snapshot: dict,
+                     root: str | None = None) -> None:
+        """Install a measured baseline before search. The caller checks the snapshot's IR."""
+        root = root or self.job.seed_root or 'kernel'
+        with self._lock:
+            if self._records or self._sessions:
+                raise ValueError('install the SpaDA seed before starting the campaign')
+            outcome = json.loads((evaluation / 'outcome.json').read_text())
+            ir = json.loads((evaluation / 'checked.json').read_text())
+            if not _eligible(outcome) or outcome.get('ir_hash') != digest(ir):
+                raise ValueError('SpaDA seed must be a measured evaluation of the checked IR')
+            record = {
+                **outcome, 'id': _SEED, 'worker': -1, 'shared': True, 'parent': None,
+                'root': root, 'revision': snapshot['revision'], 'hypothesis': label,
+                'prediction': f"measured baseline: {outcome['cycles']} cycles",
+                'structure': structure(ir), 'submitted_seconds': 0, 'resubmissions': [], 'diagnoses': [],
+            }
+            path = self.archive / _SEED
+            path.mkdir()
+            self._freeze(path, record, snapshot)
+            shutil.copyfile(evaluation / 'checked.json', path / 'checked.json')
+            copy = path / 'evaluation'
+            shutil.copytree(evaluation, copy, symlinks=True,
+                            ignore=shutil.ignore_patterns('runs', 'diagnose', '.tmp', 'proof'))
+            # diagnose compares replay timings to the clean result, but needs no simulator logs.
+            for result in (evaluation / 'device' / 'runs').glob('*-run/result.json'):
+                dest = copy / result.relative_to(evaluation)
+                dest.parent.mkdir(parents=True)
+                shutil.copyfile(result, dest)
+            self._records[_SEED] = record
+            self._irs[_SEED] = ir
+            self.tools = tools(self.feedback, optimize=True)
+            self._persist(record)
 
     def __call__(self, worker: int, reserve_launch: Callable[[], None], shared: bool) -> 'Session':
         with self._lock:
@@ -483,14 +660,14 @@ class Campaign:
 
     # -- ranking and statistics
     def best(self) -> Path | None:
-        """Archive directory (with checked.json) of the fastest eligible candidate of any worker."""
+        """Fastest eligible agent submission, even if slower than the seed."""
         with self._lock:
-            winner = _fastest(self._records.values())
+            winner = _fastest(self._records.values(), agents_only=True)
             return self.archive / winner['id'] if winner else None
 
     def stats(self) -> dict:
         with self._lock:
-            records = list(self._records.values())
+            records = [r for r in self._records.values() if r['id'] != _SEED]
             best = self.best()
             return {
                 'feedback': self.feedback, 'workers': len(self._sessions),
@@ -518,7 +695,10 @@ class Campaign:
             return record
 
     def _sees(self, session: 'Session', record: dict) -> bool:
-        return record['worker'] == session.worker or (session.shared and record['shared'])
+        # Older archives have no shared flag on diagnoses or resubmissions; those notes
+        # belong to ordinary candidates and were visible to everyone seeing the candidate.
+        return (record.get('id') == _SEED or record['worker'] == session.worker
+                or (session.shared and record.get('shared', True)))
 
     def _visible(self, session: 'Session') -> list[dict]:
         with self._lock:
@@ -542,23 +722,25 @@ class Campaign:
 
     # -- submission
     def submit(self, session: 'Session', ir: dict, snapshot: dict, root: str, revision: int,
-               hypothesis: str, prediction: str) -> dict:
+               proof: str, hypothesis: str, prediction: str) -> dict:
         key = digest(ir)
-        scope = ('shared',) if session.shared else ('worker', session.worker)
-        # Proofs and builds precede the launch reservation; never start them past the deadline.
-        remaining = getattr(session._reserve, 'remaining', None)
-        if callable(remaining) and remaining().get('seconds', 1) <= 0:
-            raise BudgetExhausted('search deadline passed; submission not evaluated')
+        identity = (None if session.shared else session.worker, key)
+        proof_hash = hashlib.sha256(proof.encode()).hexdigest()
         with self._lock:
-            self._counts['submissions'] += 1
-            while (scope, key) in self._pending:
+            # Serialize even distinct proofs of one IR: a success supersedes all pending attempts.
+            while identity in self._pending:
                 self._lock.wait()
-            existing = self._hashes.get((scope, key))
+            # A proof can use up the deadline before a waiting worker gets its turn.
+            remaining = getattr(session._reserve, 'remaining', None)
+            if callable(remaining) and remaining().get('seconds', 1) <= 0:
+                raise BudgetExhausted('search deadline passed; submission not evaluated')
+            self._counts['submissions'] += 1
+            existing = self._proved(identity) or self._hashes.get((*identity, proof_hash))
             if existing is not None:
                 record = self._records[existing]
                 self._counts['deduplicated'] += 1
                 record['resubmissions'].append({
-                    'worker': session.worker, 'revision': revision, 'root': root,
+                    'worker': session.worker, 'shared': session.shared, 'revision': revision, 'root': root,
                     'hypothesis': hypothesis, 'prediction': prediction,
                     'seconds': round(time.monotonic() - self._started, 3)})
                 self._persist(record)
@@ -568,27 +750,24 @@ class Campaign:
             path = self.archive / cid
             path.mkdir()  # a clash means a reused worker ID: fail before touching the archive
             session.count += 1
-            self._pending.add((scope, key))
+            self._pending.add(identity)
         record = {
             'id': cid, 'worker': session.worker, 'shared': session.shared, 'parent': session.base,
             'root': root, 'revision': revision, 'hypothesis': hypothesis, 'prediction': prediction,
-            'ir_hash': key, 'structure': structure(ir), 'status': 'pending', 'proved': False,
+            'ir_hash': key, 'proof_sha256': proof_hash, 'structure': structure(ir),
+            'status': 'pending', 'proved': False,
             'validated': False, 'cycles': None, 'error': None, 'resubmissions': [], 'diagnoses': [],
             'submitted_seconds': round(time.monotonic() - self._started, 3),
         }
         exhausted = None
         try:
-            save(path / 'submission.json', {
-                'format': 'agentic.submission.v1', 'id': cid, 'worker': session.worker,
-                'parent': session.base, 'root': root, 'revision': revision,
-                'hypothesis': hypothesis, 'prediction': prediction, 'shape': list(self.shape),
-                'ir_hash': key, 'snapshot': snapshot, 'snapshot_sha256': digest(snapshot)})
+            self._freeze(path, record, snapshot, proof)
             began = time.monotonic()
             # evaluate() owns every gate, including structural validation: outside the
             # checked subset is "unproved", a real IR/ABI violation is "incorrect".
             try:
-                outcome = evaluate(self.model, path / 'evaluation', ir, self.shape,
-                                   session.reserve, fast_profile=self.feedback != 'cycles')
+                outcome = evaluate(self.model, path / 'evaluation', ir, self.job,
+                                   session.reserve, proof=proof, fast_profile=self.feedback != 'cycles')
             except BudgetExhausted as exc:
                 exhausted = exc
                 proved = (path / 'evaluation' / 'checked.json').exists()
@@ -605,10 +784,9 @@ class Campaign:
             with self._lock:
                 if record['status'] == 'pending':
                     record.update(status='controller_error', error='evaluation did not finish')
-                if record['status'] not in _RETRYABLE:  # infrastructure or budget stops may be retried
-                    self._hashes[(scope, key)] = cid
+                self._remember(record)
                 self._records[cid] = record
-                self._pending.discard((scope, key))
+                self._pending.discard(identity)
                 self._irs[cid] = ir
                 now = round(time.monotonic() - self._started, 3)
                 if record['proved']:
@@ -632,14 +810,16 @@ class Campaign:
     def feedback_for(self, session: 'Session', record: dict, *, duplicate: bool = False) -> dict:
         out: dict = {'candidate': self.candidate(record)}
         if duplicate:
-            out['duplicate'] = 'identical IR was already evaluated; returning that candidate'
+            reason = 'IR already proved' if record['proved'] else 'identical IR and proof already tried'
+            out['duplicate'] = f'{reason}; returning that candidate, no new proof checked'
         if record.get('gate'):
             out['gate'] = record['gate']
         if record.get('error'):
             out['error'] = _safe(record['error'])
-        if record.get('feedback'):  # structured prover detail, agent-safe by contract
-            text = json.dumps(record['feedback'])
-            out['detail'] = record['feedback'] if len(text) <= MAX_TEXT // 2 else _safe(text, MAX_TEXT // 2)
+        if record.get('feedback'):
+            detail = _compact(record['feedback'])
+            text = json.dumps(detail, ensure_ascii=False)
+            out['detail'] = detail if len(text) <= MAX_TEXT else _clip(text, hint='diagnostic shortened')
         if record.get('observation') is not None:
             out['observation'] = _safe(json.dumps(_compact(record['observation'])), 800)
         with self._lock:
@@ -670,18 +850,29 @@ class Campaign:
         record = self.visible(session, cid)
         if not _eligible(record):
             raise ValueError(f'{cid} has no measurement to diagnose (status {record["status"]})')
+        source = self.archive / cid / 'evaluation' / 'device'
+        device = source
+        if cid == _SEED and not session.shared:
+            # diagnose caches findings and traces under device/diagnose. Keep independent
+            # caches separate, hard-linking only immutable build inputs within this arm.
+            device = source / 'diagnose' / f'worker-{session.worker}'
         with self._lock:
-            lock = self._diagnosing.setdefault(cid, threading.Lock())
+            lock = self._diagnosing.setdefault(device, threading.Lock())
         with lock:
-            result = profiling.diagnose(self.archive / cid / 'evaluation' / 'device', region,
-                                        self.ir(cid), self.shape, session.reserve)
+            if device != source and not device.exists():
+                shutil.copytree(source, device, symlinks=True, copy_function=os.link,
+                                ignore=shutil.ignore_patterns('diagnose'))
+            result = profiling.diagnose(device, region, self.ir(cid), self.job.abi, session.reserve)
+        artifact = result.get('artifact')
+        if artifact and device != source:
+            artifact = str(device.relative_to(source) / artifact)
         findings = [{'region': f.get('region'), 'inferred': f.get('inferred'),
                      'next_probe': f.get('next_probe')} for f in result.get('findings', [])]
         with self._lock:
             self._counts['diagnoses'] += 1
-            record['diagnoses'].append({'worker': session.worker, 'region': region,
+            record['diagnoses'].append({'worker': session.worker, 'shared': session.shared, 'region': region,
                                         'cached': result.get('cached'), 'findings': findings,
-                                        'artifact': result.get('artifact')})
+                                        'artifact': artifact})
             self._persist(record)
         out = _compact(result)
         text = json.dumps(out)
@@ -689,7 +880,7 @@ class Campaign:
             out['findings'] = out['findings'][:-1]
             out['truncated_findings'] = True
             text = json.dumps(out)
-        out['private'] = {'artifact': result.get('artifact'), 'candidate': cid}
+        out['private'] = {'artifact': artifact, 'candidate': cid}
         return out
 
     def history(self, session: 'Session') -> dict:
@@ -703,18 +894,21 @@ class Campaign:
             outcome = (f"{r['cycles']} cycles" if _eligible(r)
                        else r['status'] + (f" at {r['gate']}" if r.get('gate') else ''))
             reason = f" | {_safe(r['error'], 100).splitlines()[0]}" if r.get('error') and not _eligible(r) else ''
-            lines.append(f"{r['id']} <- {r['parent'] or 'cold'}: {outcome}{reason} | {r['structure']}"
+            parent = 'baseline' if r['id'] == _SEED else r['parent'] or 'cold'
+            lines.append(f"{r['id']} <- {parent}: {outcome}{reason} | {r['structure']}"
                          f" | {r['hypothesis'][:120]}")
-        findings = [f"{r['id']} {d['region']}: {f['inferred']}"[:240]
-                    for r in records for d in r['diagnoses'][-2:] for f in d['findings'][:2]
-                    if f.get('inferred')][-8:]
+        findings = []
+        for r in records:
+            visible = [d for d in r['diagnoses'] if self._sees(session, d)]
+            findings.extend(f"{r['id']} {d['region']}: {f['inferred']}"[:240]
+                            for d in visible[-2:] for f in d['findings'][:2] if f.get('inferred'))
         out = {'workspace': {'revision': session.workspace.revision, 'base': session.base},
                'candidates': lines, 'omitted': max(0, len(records) - len(rows)),
                'best': best['id'] if best else None,
                'failures': dict(Counter(r['status'] for r in records if not _eligible(r))),
                'launches_used': session.launches}
         if findings:
-            out['findings'] = findings
+            out['findings'] = findings[-8:]
         remaining = getattr(session._reserve, 'remaining', None)
         if callable(remaining):
             out['budget'] = remaining()
@@ -733,6 +927,13 @@ class Session:
                              default=-1)
         self.launches = 0
         self.last: tuple[int, str, dict] | None = None
+        self.order: list[tuple[int, int]] | None = None
+        self.context: str | None = None
+        if _SEED in campaign._records:
+            if self.workspace.revision == 0:
+                self.tool_checkout(_SEED)
+            elif self.workspace.revision == 1:
+                self.base = _SEED  # reopening an untouched seed workspace
 
     def reserve(self) -> None:
         self._reserve()
@@ -750,13 +951,28 @@ class Session:
             return {'error': _safe(exc)}
 
     def close(self) -> None:
-        self.last = None
+        self.last = self.order = self.context = None
 
     # -- tools
     def tool_inspect(self, subject: str, target: str = '') -> dict:
         target = target.strip()
         if subject == 'contract':
             return {'contract': self.campaign.contract}
+        if subject == 'model':
+            return self._model(target)
+        if subject == 'context':
+            if self.order is None or self.last is None:
+                raise ValueError('no proof context: run check on a structurally valid kernel first')
+            if self.context is None:
+                self.context = proof_context(self.last[2], self.order, self.campaign.job)
+            return {'revision': self.last[0], 'root': self.last[1], **_page(subject, self.context, target)}
+        if subject == 'proof':
+            cid, _, lines = target.partition(':')
+            self.campaign.visible(self, cid)
+            proof = self._submission(cid).get('proof')
+            if not isinstance(proof, str):
+                raise ValueError(f'{cid} has no submitted proof')
+            return {'candidate': cid, **_page(subject, proof, lines, f'{cid}:')}
         if subject == 'syntax':
             if not target:
                 return {'syntax': GUIDE}
@@ -768,7 +984,11 @@ class Session:
             return self._workspace(target)
         if subject == 'candidate':
             return self._candidate(target)
-        cid, _, path = target.partition(':') if _CANDIDATE.match(target.partition(':')[0]) else ('', '', target)
+        if subject == 'csl':
+            return self._csl(target)
+        cid, _, path = target.partition(':')
+        if not _CANDIDATE.match(cid) and cid != _SEED:
+            cid, path = '', target
         if cid:
             self.campaign.visible(self, cid)
             ir = self.campaign.ir(cid)
@@ -787,6 +1007,45 @@ class Session:
         lines = [f"{r['id']} {r.get('kind', '')} {r.get('pes', '')}".strip() for r in found['regions']]
         return {'regions': _clip('\n'.join(lines)), 'truncated': found.get('truncated', False)}
 
+    def _model(self, target: str) -> dict:
+        model = self.campaign.model
+        if not target:
+            files = {name for name in self.campaign._model_files if self.campaign._public_source(name)}
+            return {'compiled': sorted(files & self.campaign._compiled),
+                    'examples': sorted(files - self.campaign._compiled)}
+        name, _, lines = target.partition(':')
+        if not self.campaign._public_source(name):
+            raise ValueError('use a listed model file: <file.v>[:L[-R]]')
+        with (model / name).open(encoding='utf-8', newline='') as source:
+            return {'file': name, **_page('model', source.read(), lines, f'{name}:')}
+
+    def _csl(self, target: str) -> dict:
+        if _SEED not in self.campaign._records:
+            raise ValueError('CSL inspection requires an optimization campaign')
+        cid, slash, selector = target.partition('/')
+        self.campaign.visible(self, cid)
+        lowered = self.campaign.archive / cid / 'evaluation' / 'device' / 'lowered'
+        if not lowered.is_dir() or lowered.resolve() != lowered:
+            raise ValueError(f'{cid} has no lowered CSL')
+        files = {p.name: p for p in lowered.glob('*.csl')
+                 if _CSL.fullmatch(p.name) and not p.is_symlink() and p.is_file()}
+        if not slash:
+            return {'candidate': cid, 'files': sorted(files)[:MAX_ROWS]}
+        name, colon, offset = selector.partition(':')
+        if name not in files or (colon and not re.fullmatch(r'[0-9]{1,12}', offset)):
+            raise ValueError('use <id>/<listed file.csl>[:byte offset]')
+        start = int(offset or '0')
+        with files[name].open('rb') as source:
+            source.seek(start)
+            data = source.read(MAX_TEXT + 1)
+        if start and not data:
+            raise ValueError('offset past end of CSL file')
+        out = {'candidate': cid, 'file': name, 'offset': start,
+               'csl': data[:MAX_TEXT].decode('utf-8', errors='replace')}
+        if len(data) > MAX_TEXT:
+            out['next'] = f'{cid}/{name}:{start + MAX_TEXT}'
+        return out
+
     def _workspace(self, name: str) -> dict:
         snapshot = self.workspace.snapshot()
         definitions = snapshot['definitions']
@@ -804,11 +1063,16 @@ class Session:
             out['note'] = 'bodies omitted; inspect workspace with a name as target'
         return out
 
+    def _submission(self, cid: str) -> dict:
+        path = self.campaign.archive / cid / 'submission.json'
+        if path.resolve() != path:
+            raise ValueError('submission unavailable')
+        return json.loads(path.read_text())
+
     def _candidate(self, target: str) -> dict:
         cid, _, name = target.partition('/')
         record = self.campaign.visible(self, cid)
-        definitions = json.loads((self.campaign.archive / cid / 'submission.json').read_text())[
-            'snapshot']['definitions']
+        definitions = self._submission(cid)['snapshot']['definitions']
         if name:
             for d in definitions:
                 if d['name'] == name:
@@ -824,7 +1088,7 @@ class Session:
         if record.get('error'):
             out['error'] = _safe(record['error'], 600)
         hypotheses = [r['hypothesis'][:160] for r in record['resubmissions']
-                      if self.campaign._sees(self, {'worker': r['worker'], 'shared': self.shared})]
+                      if self.campaign._sees(self, r)]
         if hypotheses:
             out['resubmitted_hypotheses'] = hypotheses[-5:]
         return out
@@ -863,33 +1127,40 @@ class Session:
         return out
 
     def tool_check(self, revision: int, root: str) -> dict:
+        self.order = self.context = None
         ir = self.workspace.check(revision, root)
         self.last = (revision, root, ir)
         key = digest(ir)
         out = {'revision': revision, 'root': root, 'ir_hash': key[:16], 'summary': _summary(ir)}
         try:
-            out['schedule_steps'] = len(validate(ir, self.campaign.shape))
-            out['valid'] = True
+            order = validate(ir, self.campaign.job.abi)
         except ValueError as exc:
             kind = getattr(exc, 'kind', 'invalid')
             # Same split as the prover: outside the checked subset is not a refutation.
             verdict = 'unproved' if kind in ('unsupported', 'stuck', 'resource', 'deadlock') else 'incorrect'
             out.update(valid=False, gate=f'ir:{kind}', submit_would_be=verdict, problem=_safe(exc))
+        else:
+            self.order = order
+            out.update(valid=True, goal=proof_goal(self.campaign.job),
+                       schedule_steps=len(order), schedule=order[:MAX_ROWS])
         if self.base is not None:
             out['changed_from'] = {'base': self.base, 'paths': changes(self.campaign.ir(self.base), ir)}
         with self.campaign._lock:
-            for record in self.campaign._records.values():
-                if (record['ir_hash'] == key and record['status'] not in _RETRYABLE
-                        and self.campaign._sees(self, record)):
-                    out['duplicate_of'] = record['id']
-                    break
+            duplicate = self.campaign._proved((None if self.shared else self.worker, key))
+        if duplicate:
+            out['duplicate_of'] = duplicate
         return out
 
-    def tool_submit(self, revision: int, root: str, hypothesis: str, prediction: str) -> dict:
+    def tool_submit(self, revision: int, root: str, hypothesis: str, prediction: str,
+                    proof: str | None = None) -> dict:
+        if not isinstance(proof, str) or len(proof) > MAX_PROOF or not proof.strip():
+            raise ValueError(f'submit requires a nonempty proof string of at most {MAX_PROOF} characters')
         ir = self.workspace.check(revision, root)
+        if self.last is None or self.last[:2] != (revision, root):
+            self.order = self.context = None
         self.last = (revision, root, ir)
         snapshot = self.workspace.snapshot(revision)
-        return self.campaign.submit(self, ir, snapshot, root, revision, hypothesis, prediction)
+        return self.campaign.submit(self, ir, snapshot, root, revision, proof, hypothesis, prediction)
 
     def tool_profile(self, kernel: str) -> dict:
         return self.campaign.feedback_for(self, self.campaign.visible(self, kernel))
@@ -902,24 +1173,33 @@ class Session:
 
     def tool_checkout(self, kernel: str) -> dict:
         self.campaign.visible(self, kernel)
-        submission = json.loads((self.campaign.archive / kernel / 'submission.json').read_text())
+        submission = self._submission(kernel)
         result = self.workspace.restore(submission['snapshot'])
-        self.base, self.last = kernel, None
+        self.base = kernel
+        self.last = self.order = self.context = None
         return {'revision': result['revision'], 'base': kernel, 'root': submission['root'],
                 'definitions': [d['name'] for d in submission['snapshot']['definitions']]}
 
 
 # ---------------------------------------------------------------------------
 
-def replay(source: Path, directory: Path, shape: Shape, *, proof_only: bool = False,
+def replay(source: Path, directory: Path, job: CompiledJob, *, proof_only: bool = False,
            reserve: Callable[[], None] = lambda: None) -> dict:
     """Re-materialize a saved submission in a fresh workspace and evaluate it again.
 
     ``source`` is ``archive/<id>``; ``directory`` must be prepared by proof.prepare. No model call.
     """
-    submission = json.loads((Path(source) / 'submission.json').read_text())
-    if tuple(submission['shape']) != tuple(shape):
-        raise ValueError(f"submission was made for shape {submission['shape']}, not {list(shape)}")
+    source = Path(source)
+    submission = json.loads((source / 'submission.json').read_text())
+    proof = recorded_proof(source)
+    if 'abi' in submission:
+        if submission['abi'] != job.abi.to_dict():
+            raise ValueError(f"submission ABI does not match job {job.name}")
+    elif 'shape' in submission:
+        tile = job.params.get('tile')
+        if tile is None or list(submission['shape']) != list(tile):
+            raise ValueError(
+                f"submission was made for shape {submission['shape']}, not {job.describe()}")
     target = Path(directory) / 'replay' / submission['id']
     workspace = Workspace(target / 'workspace', Path(directory) / 'api')
     if workspace.revision != 0:
@@ -928,8 +1208,8 @@ def replay(source: Path, directory: Path, shape: Shape, *, proof_only: bool = Fa
     ir = workspace.check(restored['revision'], submission['root'])
     if digest(ir) != submission['ir_hash']:
         raise ValueError('replayed IR differs from the recorded submission')
-    result = evaluate(Path(directory) / 'model', target / 'evaluation', ir, tuple(shape), reserve,
-                      proof_only=proof_only)
+    result = evaluate(Path(directory) / 'model', target / 'evaluation', ir, job, reserve,
+                      proof=proof, proof_only=proof_only)
     result['replayed'] = submission['id']
     save(target / 'replay.json', result)
     return result

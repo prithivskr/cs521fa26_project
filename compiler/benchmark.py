@@ -25,14 +25,12 @@ for their presence and redacts their values from everything it writes.
 """
 
 import argparse
-import ast
 import fcntl
 import hashlib
 import json
 import os
 import platform
 import re
-import secrets
 import shutil
 import signal
 import statistics
@@ -52,9 +50,10 @@ SCHEMA = 'spada-bench/1'
 STRATEGIES = ('serial', 'independent', 'shared')
 SPEED_KINDS = ('qualified', 'weak_signal')
 CAPS = {'tokens': 500_000, 'launches': 50, 'seconds': 7200.0}
-SOURCE_GLOBS = ('compiler/agentic/*.py', 'compiler/*.v', 'compiler/run', 'compiler/pyproject.toml',
-                'compiler/uv.lock', 'compiler/benchmark.py', 'verif/*.v', 'verif/*.ml',
-                'verif/Full.mk', 'verif/spada_bridge.py', 'flake.nix', 'flake.lock', 'nix/*.nix')
+SOURCE_GLOBS = ('compiler/agentic/**/*.py', 'compiler/JobSpec.v', 'compiler/*.v', 'compiler/run',
+                'compiler/pyproject.toml', 'compiler/uv.lock', 'compiler/benchmark.py',
+                'verif/*.v', 'verif/*.ml', 'verif/Full.mk', 'verif/spada_bridge.py',
+                'flake.nix', 'flake.lock', 'nix/*.nix')
 SECRET_ENV = re.compile(r'API_KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|ACCOUNT')
 # Environment sets that let `./run search` resolve its endpoint (see agentic/__main__.endpoint).
 CREDENTIAL_SETS = {
@@ -164,26 +163,6 @@ def arm_ids(plan: dict) -> list[str]:
     return [arm['id'] for arm in plan['arms']]
 
 
-def final_cases() -> list[str]:
-    """oracle.FINAL_CASES read from source (this driver never imports the numpy-based package)."""
-    tree = ast.parse((ROOT / 'agentic' / 'oracle.py').read_text())
-    for node in tree.body:
-        target = node.target if isinstance(node, ast.AnnAssign) else \
-            node.targets[0] if isinstance(node, ast.Assign) and len(node.targets) == 1 else None
-        if isinstance(target, ast.Name) and target.id == 'FINAL_CASES':
-            return list(ast.literal_eval(node.value))
-    raise Refused('agentic/oracle.py has no literal FINAL_CASES')
-
-
-def sealed_cases() -> list[str]:
-    """Same shape as evaluate.sealed_cases(): every named case plus fresh 64-bit seeds."""
-    return [*final_cases(), f'random:{secrets.randbits(64)}', f'bits:{secrets.randbits(64)}']
-
-
-def cases_file(bench: Path, workload: str) -> Path:
-    return bench / f'cases-{workload}.json'
-
-
 def frozen_large(args) -> tuple[list[int], str, dict | None]:
     qualification = None
     if QUALIFICATION.is_file():
@@ -221,15 +200,13 @@ def make_plan(args) -> dict:
     workloads = {'small': workload_entry(args.small, 'debug')}
     if not small_only:
         workloads['large'] = workload_entry(large, large_kind)
-    # Drawn once per workload and passed to every arm: identical sealed validation inputs.
-    sealed = {name: sealed_cases() for name in workloads}
     arms = make_arms(workloads, args.strategies, args.workers)
     plan = {
         'schema': SCHEMA, 'created': now(), 'name': args.bench,
         'workloads': workloads, 'qualification': qualification, 'arms': arms,
-        'pending_large': small_only, 'sealed_cases': sealed,
+        'pending_large': small_only,
         'budgets_per_arm': budgets, 'aggregate_token_cap': budgets['tokens'] * len(arms),
-        'feedback': args.feedback, 'repeats': args.repeats, 'transport': args.transport,
+        'start': args.start, 'feedback': args.feedback, 'repeats': args.repeats, 'transport': args.transport,
         'model': args.model, 'call_timeout': args.call_timeout, 'max_output': args.max_output,
         'context_tokens': args.context_tokens,
         'concurrency': {'parallel': args.parallel, 'arm_memory_max': args.arm_memory,
@@ -249,13 +226,13 @@ def make_arms(workloads: dict, strategies: list[str], workers: int) -> list[dict
 def search_argv(plan: dict, arm: dict, work: Path) -> list[str]:
     argv = ['search', '--strategy', arm['strategy'],
             '--tile', tile_text(arm['tile']), '--feedback', plan['feedback'],
+            '--start', plan.get('start', 'cold'),
             '--tokens', str(plan['budgets_per_arm']['tokens']),
             '--launches', str(plan['budgets_per_arm']['launches']),
             '--seconds', str(plan['budgets_per_arm']['seconds']),
             '--repeats', str(plan['repeats']), '--transport', plan['transport'],
             '--call-timeout', str(plan['call_timeout']), '--max-output', str(plan['max_output']),
-            '--context-tokens', str(plan['context_tokens']),
-            '--cases', str(cases_file(work.parent.parent, arm['workload'])), '--work', str(work)]
+            '--context-tokens', str(plan['context_tokens']), '--work', str(work)]
     if arm['strategy'] != 'serial':  # the CLI always runs serial with one worker
         argv[3:3] = ['--workers', str(arm['workers'])]
     if plan['model']:
@@ -265,7 +242,7 @@ def search_argv(plan: dict, arm: dict, work: Path) -> list[str]:
 
 def validate_argv(plan: dict, arm: dict, arm_dir: Path, work: Path) -> list[str]:
     return ['validate', str(arm_dir), '--repeats', str(plan['repeats']), '--tile', tile_text(arm['tile']),
-            '--cases', str(cases_file(work.parent.parent, arm['workload'])), '--work', str(work)]
+            '--work', str(work)]
 
 
 # --------------------------------------------------------------------------- evidence
@@ -502,7 +479,8 @@ class Driver:
         prompts = {}
         for name, workload in self.plan['workloads'].items():
             out = self.run_cli(['public', '--tile', tile_text(workload['tile']),
-                                '--feedback', self.plan['feedback']], f'public-{name}')
+                                '--feedback', self.plan['feedback'], '--start', self.plan.get('start', 'cold')],
+                               f'public-{name}')
             prompts[name] = hashlib.sha256(out.encode()).hexdigest()
         frozen = {'sources': source_hashes(), 'public_prompt_sha256': prompts}
         frozen['sha256'] = canonical_sha(frozen)
@@ -856,8 +834,9 @@ def validation_summary(work: Path, step: dict) -> dict:
         'verdict': step.get('verdict'), 'claim': report.get('claim'),
         'fastest_compatible': report.get('fastest_compatible'),
         'median_speedup': report.get('median_speedup'), 'clear_win': report.get('clear_win'),
-        'cases': report.get('cases'), 'simulator_runs': sims,
-        'winner': {k: (step.get('winner') or {}).get(k) for k in ('ir_hash', 'checked_sha256', 'search_cycles')}
+        'simulator_runs': sims,
+        'winner': {k: step['winner'].get(k) for k in
+                   ('ir_hash', 'checked_sha256', 'search_cycles', 'implementation', 'cycles')}
         if step.get('winner') else None,
         'freeze_error': clip(step.get('freeze_error')),
         'implementations': {}}
@@ -888,6 +867,8 @@ def speed_label(plan: dict, arm: dict, validation: dict | None, search: dict | N
         candidate = (validation.get('implementations') or {}).get('candidate')
         if validation['winner'] is None:
             label = no('no verified implementation')
+        elif validation['winner'].get('implementation') not in (None, 'candidate'):
+            label = no(f'kept SpaDA ({claim})')
         elif not (candidate and candidate.get('validated')):
             label = no(f'winner failed fresh validation ({(candidate or {}).get("status")})')
         elif validation['fastest_compatible'] is None:
@@ -977,6 +958,8 @@ def build_report(bench: Path, scrub: Scrubber) -> dict:
         s, v = a['search'] or {}, a['validation'] or {}
         impl = v.get('implementations') or {}
         base = v.get('fastest_compatible')
+        winner = v.get('winner')
+        selected = (winner.get('implementation') or 'candidate') if winner else None
         summary.append({
             'arm': a['id'], 'status': a['status'], 'workers': a['workers'],
             'proved': s.get('proved'), 'submissions': s.get('submissions'),
@@ -984,9 +967,10 @@ def build_report(bench: Path, scrub: Scrubber) -> dict:
             'tokens_used': (s.get('tokens') or {}).get('used'),
             'launches_used': (s.get('launches') or {}).get('used'),
             'search_elapsed_s': (s.get('seconds') or {}).get('elapsed'), 'stop_reason': s.get('stop_reason'),
-            'winner_median_cycles': (impl.get('candidate') or {}).get('cycles'),
+            'winner_median_cycles': (impl.get(selected) or {}).get('cycles'),
             'fastest_compatible': base, 'baseline_median_cycles': (impl.get(base) or {}).get('cycles') if base else None,
-            'median_speedup': v.get('median_speedup'), 'clear_win': v.get('clear_win'),
+            'median_speedup': v.get('median_speedup') if selected == 'candidate' else None,
+            'clear_win': v.get('clear_win'),
             'verdict': v.get('verdict'), 'speed_qualifying': a['speed']['qualifying'], 'speed_label': a['speed']['label']})
     baselines = {}
     for a in arms:
@@ -997,14 +981,14 @@ def build_report(bench: Path, scrub: Scrubber) -> dict:
     report = {
         'schema': SCHEMA, 'status': 'complete' if not pending else 'incomplete', 'pending_arms': pending,
         'generated': now(),
-        'question': 'Proof-gated synthesis of the 2x2-PE split-rounding f32 matmul: serial vs independent '
-                    'vs shared-archive search under equal per-arm caps.',
+        'question': 'Proof-gated search for the 2x2-PE f32 matmul refining the real spec C = A*B: serial '
+                    'vs independent vs shared-archive search under equal per-arm caps.',
         'protocol': {
             'plan_sha256': plan['plan_sha256'], 'workloads': plan['workloads'], 'qualification': plan['qualification'],
             'arms': [{k: a[k] for k in ('id', 'workload', 'strategy', 'workers')} for a in plan['arms']],
             'budgets_per_arm': plan['budgets_per_arm'], 'aggregate_token_cap': plan['aggregate_token_cap'],
             'plan_extensions': plan.get('plan_extensions', []),
-            'feedback': plan['feedback'], 'validation_repeats': plan['repeats'],
+            'start': plan.get('start', 'cold'), 'feedback': plan['feedback'], 'validation_repeats': plan['repeats'],
             'model_settings': {k: plan[k] for k in ('transport', 'model', 'call_timeout', 'max_output', 'context_tokens')},
             'concurrency': plan['concurrency'],
             'metric': 'sim_stats.json:cycle_count of the whole simulated job; median of fresh samples; '
@@ -1098,8 +1082,6 @@ def cmd_init(args) -> int:
     if bench.exists():
         raise Refused(f'{rel(bench)} exists; a plan is frozen once (pick a new --bench name)')
     bench.mkdir(parents=True)
-    for name, cases in plan['sealed_cases'].items():
-        save(cases_file(bench, name), cases)
     save(bench / 'plan.json', plan)
     save(bench / 'state.json', {'plan_sha256': plan['plan_sha256'],
                                 'arms': {arm['id']: {'status': 'pending', 'attempts': []} for arm in plan['arms']}})
@@ -1153,13 +1135,11 @@ def cmd_extend(args) -> int:
                     arms=plan['arms'] + arms)
         # A --small-only plan starts with only the small arms; extending adds arms to the cap.
         plan['aggregate_token_cap'] = plan['budgets_per_arm']['tokens'] * len(plan['arms'])
-        plan['sealed_cases'] = {**plan['sealed_cases'], 'large': sealed_cases()}
         plan['plan_sha256'] = canonical_sha({k: v for k, v in plan.items()
                                              if k not in ('created', 'plan_extensions')})
         plan.setdefault('plan_extensions', []).append(
             {'time': now(), 'large': workloads['large'], 'old_sha256': old_sha,
              'new_sha256': plan['plan_sha256']})
-        save(cases_file(bench, 'large'), plan['sealed_cases']['large'])
         for arm in arms:
             state['arms'][arm['id']] = {'status': 'pending', 'attempts': []}
         state['plan_sha256'] = plan['plan_sha256']
@@ -1219,6 +1199,7 @@ def parser() -> argparse.ArgumentParser:
     init.add_argument('--strategies', type=lambda s: list(dict.fromkeys(s.split(','))),
                       default=list(STRATEGIES))
     init.add_argument('--workers', type=int, default=2, help='workers of independent and shared arms')
+    init.add_argument('--start', choices=('spada', 'cold'), default='spada')
     init.add_argument('--feedback', choices=('cycles', 'fast', 'deep'), default='deep')
     init.add_argument('--tokens', type=int, default=CAPS['tokens'])
     init.add_argument('--launches', type=int, default=CAPS['launches'])

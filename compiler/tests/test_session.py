@@ -165,6 +165,9 @@ class CampaignTest(unittest.TestCase):
         for word in ('summa', 'baseline', 'reference kernel:', 'cached', 'broadcast', 'cannon'):
             self.assertNotIn(word, text.lower().replace('no reference kernels', ''))
         self.assertIn('a[i+k*2] = A[y*2+i][x*3+k]', text)
+        self.assertIn('LOCAL tile dimensions', text)
+        self.assertIn('Gates, in order:', text)
+        self.assertIn('store destination index', text)
         self.assertNotIn('diagnose', session.prompt((2, 3, 2), 'cycles'))
 
     def test_independent_workers_cannot_see_or_fork(self):

@@ -143,7 +143,7 @@ The trusted test oracle ([`agentic/oracle.py`](agentic/oracle.py)) transliterate
 - The target is the **faster compatible reference**. If none qualifies, there is no speed claim. A timeout or a stalled run is never counted as a speedup.
 - Final validation (`compare` in [`agentic/evaluate.py`](agentic/evaluate.py)) reproves and rebuilds the frozen winner and both references from IR in a fresh directory, outside any search budget. Every implementation runs the sealed cases: `fast`, `cancel`, `subnormal`, `overflow`, `special`, `random:1` and `bits:2`, plus a newly drawn `random:<seed>` and `bits:<seed>`. The seeds are drawn once per `search` invocation and shared by all its arms, or fixed for a whole workload with `--cases FILE`, a JSON list that must include every fixed case. The list used is saved as `cases.json` and its hash recorded in the manifest. Then `--repeats` `fast` samples per implementation are taken, interleaved round-robin across implementations so drift affects all alike; a repeated run must reproduce the same output bits. Cycle counts are medians, and a comparison requires identical build and loader protocols (shape, lowering flags, fabric, `cslc` command, SpaDA source, loader hash, simulator threads).
 - The claim is **`win`** only with at least 3 samples and when every candidate sample is below every sample of every compatible reference. It is `loss` when the candidate's fastest sample is slower than some compatible reference's slowest, and `tie` otherwise. Fewer samples give `insufficient_samples`. The remaining outcomes are `no_candidate`, `candidate_unqualified`, `no_compatible_reference`, `unmatched_protocol` and, for `--proof-only`, `proof_only`; none of them is a speed claim.
-- Start with `(M,K,N) = (4,6,4)` on the 2×2 budget to debug correctness and telemetry. Before a speed experiment, qualify a larger tile on the references alone ([Workload qualification](#workload-qualification)), then freeze dimensions, inputs, scoring and budgets before the first search. Never select a favorable size after seeing agent results.
+- Start with `(M,K,N) = (4,6,4)` on the 2×2 budget to debug correctness and telemetry. Before a speed experiment, qualify a larger tile on the references alone ([Workload qualification](#workload-qualification)), then freeze dimensions, inputs, scoring and budgets before the first search. Never select a favorable size after seeing agent results. The larger workload is now frozen at `(12,12,12)` as `weak_signal`.
 
 **Measurement noise (measured).** The same compiled SUMMA baseline at `(4,6,4)` (SDK 2.10.1 simulator, 5 simulator threads, `randSeed` 1, the same `out/` each time) gave whole-job `cycle_count` 8594, 8449, 8469 and 8358 over four untraced runs, a 2.8% spread. Four traced replays (`inst_trace`, `landing`, `router` and all three) gave 8170, 8360, 8448 and 8079, within a similar range, so no change is attributable to tracing. The per-PE timestamp differences were identical in all eight runs (231, 216, 225 and 210 cycles). The cause of the whole-job variation is not established. This is why final validation repeats samples and requires disjoint ranges before claiming a win.
 
@@ -253,7 +253,7 @@ Each arm writes `records/` (configuration including the exact prompt and tool sc
 
 ### Workload qualification
 
-[`qualify.py`](qualify.py) runs no model and reads no agent result. It walks a fixed ladder of local tiles, `2,3,2`, `4,4,4`, `8,8,8`, `16,16,16` and `32,32,32`. On every rung it proves, builds, validates and measures both adapted references through the same `compare` path as final validation, with 5 `fast` samples each. Its `CRITERIA`, fixed in the file before any larger measurement, apply to the fastest compatible reference:
+[`qualify.py`](qualify.py) runs no model and reads no agent result. It walks a fixed ladder of local tiles, `2,3,2`, `4,4,4`, `6,6,6`, `8,8,8`, `12,12,12` and `16,16,16`. On every rung it proves, builds, validates and measures both adapted references through the same `compare` path as final validation, with 5 `fast` samples each. Its `CRITERIA`, fixed in the file before any larger measurement, apply to the fastest compatible reference:
 
 | Gate | Threshold |
 | --- | --- |
@@ -264,6 +264,19 @@ Each arm writes `records/` (configuration including the exact prompt and tool sc
 | Signal over noise | Median slowest-PE kernel cycles at least 10× the whole-job sample range. |
 
 The selected workload is the smallest rung above `2,3,2` passing every gate. If no rung passes the last two, the largest rung passing the others is selected and flagged `weak_signal`. If no larger rung has a compatible reference, there is no ranking workload. Escalation stops at the first qualifying rung. One deep diagnosis per compatible reference at the selected rung checks that the deep tools report something useful; it never enters selection. `--write` stores a sanitized summary, without paths, IR, CSL or traces, in `qualification_results.json`. Its reference timings are private calibration data that no session tool exposes.
+
+**Measured selection (in `compiler/qualification_results.json`).** All 7 controls behaved as expected. The target is `cached-split`, and the frozen larger workload is local tile `6,6,6`, global `(M,K,N) = (12,12,12)`, flagged **`weak_signal`**:
+
+| Rung | Evaluation s | PE RAM (B) | Kernel share | Kernel / jitter | Result |
+| --- | --- | --- | --- | --- | --- |
+| `2,3,2` | 11.7 | 5078 | 0.037 | 88.7 | Fails kernel share. |
+| `4,4,4` | 28.8 | 7302 | 0.1029 | 160.8 | Fails kernel share. |
+| `6,6,6` | 133.5 | 12182 | **0.2351** | 1083.0 | Passes all but kernel share (threshold 0.25); selected as `weak_signal`. |
+| `8,8,8` | — | — | — | — | Neither reference builds: lowering timed out at 300 s. |
+
+At `6,6,6`, `cached-split` has median 13,817 whole-job cycles (samples 13,814 to 13,817) and `baseline-split` 14,545 (14,540 to 14,554). A proof takes at most 36 s, and the target's build takes 89.6 s to lower and 5.2 s to compile. Because kernel share falls just below 25%, a result on this workload is labelled `weak_signal`, not a fully qualified speed workload.
+
+The deep probes at `6,6,6` are diagnostics only and do not rank. The `exec` trace shows 432 `fmul` and 432 `fadd` per PE and 861 idle cycles in a 3,252-cycle window on PE `(0,0)`. The `time` probe on PE `(1,0)` shows that instrumentation perturbs the run: 3,678 instrumented cycles against 3,237 clean, with a 38-cycle calibrated mark cost and 1,945 corrected cycles in `task_slot_4`. Timing claims therefore use clean runs only.
 
 ```bash
 nix develop

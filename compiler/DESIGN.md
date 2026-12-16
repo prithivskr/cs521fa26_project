@@ -305,11 +305,11 @@ nix develop -c bash -c 'cd compiler && "$PYTHON" -B benchmark.py table'
 | Workload | Strategy | Proved / submitted | Outcome | Fresh validation |
 | --- | --- | --- | --- | --- |
 | Small `2,3,2` (debug) | serial | 0 / 2 | Both rejected as incorrect. No verified implementation. | References qualified; no candidate. |
-| Small | independent | 4 / 6 | All 4 proved candidates failed to build; 1 unproved and 1 incorrect. No verified implementation. | References qualified; no candidate. |
+| Small | independent | 4 / 6 | All 4 proved proposals failed to build; 1 unproved and 1 incorrect. No verified implementation. | References qualified; no candidate. |
 | Small | shared | 1 / 2 | One measured candidate. | Tied `cached-split`: both 7,192 cycles, speedup 1.0, `clear_win` false. A tie is not a speedup. |
-| Large `6,6,6` (`weak_signal`) | serial | 3 / 9 | All 3 proved candidates failed to build. No verified implementation. | `cached-split` 13,816, `baseline-split` 14,542; no candidate. |
+| Large `6,6,6` (`weak_signal`) | serial | 3 / 9 | All 3 proved proposals failed to build. No verified implementation. | `cached-split` 13,816, `baseline-split` 14,542; no candidate. |
 | Large | independent | 0 / 6 | All 6 rejected as incorrect. No verified implementation. | `cached-split` 13,812, `baseline-split` 14,543; no candidate. |
-| Large | shared | 4 / 4 | All 4 proved candidates failed to build. No verified implementation. | `cached-split` 13,815, `baseline-split` 14,545; no candidate. |
+| Large | shared | 4 / 4 | All 4 proved proposals failed to build. No verified implementation. | `cached-split` 13,815, `baseline-split` 14,545; no candidate. |
 
 The only measured candidate is on the small debug workload, where it ties the faster reference (same 7,192-cycle median, overlapping samples, `clear_win` false); a tie is not a speedup. On the large `weak_signal` workload, all references remained compatible (fresh `cached-split` medians 13,812 to 13,816, `baseline-split` 14,542 to 14,545) but no candidate was verified, so there is **no speed claim**. The small workload exists for correctness and telemetry, and the large one has a kernel share below 25% (see [Workload qualification](#workload-qualification)); neither supports a general claim about the strategies. The 197 model calls and 2.9 million tokens also show the pilot's cost, not a convergence result.
 

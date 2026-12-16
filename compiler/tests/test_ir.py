@@ -159,14 +159,17 @@ def split_summa(shape=SHAPE, fused=False):
     mt, kt, nt = shape
 
     def local(a, b):
-        ai = cell(a, plus(var("i"), times(var("kk"), i32(mt))))
-        bi = cell(b, plus(var("kk"), times(var("j"), i32(kt))))
-        ci = cell("c", plus(var("i"), times(var("j"), i32(mt))))
+        t = var("t")
+        i = S.Binary(t, "Modulo", i32(mt))
+        j = S.Binary(t, "Divide", i32(mt))
+        ai = cell(a, plus(i, times(var("kk"), i32(mt))))
+        bi = cell(b, plus(var("kk"), times(j, i32(kt))))
+        ci = cell("c", t)
         step = (S.FusedMultiplyAdd(var("acc"), ai, bi) if fused else plus(var("acc"), times(ai, bi)))
-        return [loop(S.For, "j", 0, nt, [loop(S.For, "i", 0, mt, [
+        return [loop(S.For, "t", 0, mt * nt, [
             S.Assign(var("acc"), ci),
             loop(S.For, "kk", 0, kt, [S.Assign(var("acc"), step)]),
-            S.Assign(ci, var("acc"))])])]
+            S.Assign(ci, var("acc"))])]
 
     phases = []
     for s in range(2):
@@ -444,6 +447,41 @@ class ValidateTest(unittest.TestCase):
             compute(1, 0, [S.Receive(var("t"), var("e"), None), S.Receive(var("u"), var("f"), None)])]])
         self.assertEqual(ir.validate(js(fixed), SHAPE), [(0, 0), (1, 0)])
 
+    def test_store_index_lowering(self):
+        ok = single([loop(S.For, "i", 0, 4, [S.Assign(cell("c", var("i")), f32(0))])])
+        self.assertEqual(ir.validate(js(ok), SHAPE), [(0, 0)])
+        const = single([S.Assign(cell("c", S.Binary(i32(2), "Times", i32(1))), f32(0))])
+        self.assertEqual(ir.validate(js(const), SHAPE), [(0, 0)])
+        self.assertInvalid(single([loop(S.For, "i", 0, 4, [
+            S.Assign(cell("c", plus(var("i"), i32(1))), f32(0))])]), "unsupported")
+        for idx in (var("x"), var("y"), S.Binary(var("x"), "Times", i32(1)),
+                    S.Binary(i32(4), "Divide", i32(2)), S.Binary(i32(1), "Less", i32(2)),
+                    S.Constant("Bool", S.BooleanValue(True))):
+            self.assertInvalid(single([S.Assign(cell("c", idx), f32(0))]), "unsupported")
+
+    def test_loop_bound_lowering(self):
+        ok = single([S.For((coord("i"),), (S.Range(i32(0), S.Binary(i32(1), "Plus", i32(2)), None),),
+                           (S.Assign(cell("c", i32(0)), f32(0)),))])
+        self.assertEqual(ir.validate(js(ok), SHAPE), [(0, 0)])
+        for r in (S.Range(i32(0), var("x"), None),
+                  S.Range(i32(0), plus(var("x"), i32(1)), None),
+                  S.Range(i32(0), i32(4), var("x")),
+                  S.Range(i32(0), S.Binary(i32(4), "Divide", i32(2)), None)):
+            bad = single([S.For((coord("i"),), (r,), (S.Assign(cell("c", i32(0)), f32(0)),))])
+            self.assertInvalid(bad, "unsupported")
+
+    def test_dataflow_grid_overlap(self):
+        overlap = kernel(io(), [[dataflow(), dataflow(),
+                                 compute(0, 0, [S.Assign(cell("c", i32(0)), f32(0))])]])
+        self.assertInvalid(overlap, "unsupported")
+        disjoint = kernel(io(), [[
+            S.Dataflow(COORDS, S.Grid(rng(0, 1), rng(0, 2)), ()),
+            S.Dataflow(COORDS, S.Grid(rng(1, 2), rng(0, 2)), ()),
+            compute(0, 0, [S.Assign(cell("c", i32(0)), f32(0))])]])
+        self.assertEqual(ir.validate(js(disjoint), SHAPE), [(0, 0)])
+        top_overlap = kernel(io(), [[compute(0, 0, [])]], top=(dataflow(), dataflow()))
+        self.assertInvalid(top_overlap, "unsupported")
+
     def test_inputs_may_be_overwritten(self):
         self.assertEqual(ir.validate(js(clobber()), SHAPE), [(0, 0), (1, 0), (1, 0)])
         # Overwriting does not relax the other checks.
@@ -452,7 +490,7 @@ class ValidateTest(unittest.TestCase):
 
     def test_pe_idle_in_some_phases(self):
         k = kernel(io(), [[compute(1, 1, [S.Assign(cell("c", i32(0)), cell("a", i32(5)))])],
-                          [S.Compute(COORDS, S.Grid(rng(0, 2), point(0)), [S.Assign(cell("c", var("x")), f32(0))])]])
+                          [S.Compute(COORDS, S.Grid(rng(0, 2), point(0)), [S.Assign(cell("c", i32(0)), f32(0))])]])
         self.assertEqual(ir.validate(js(k), SHAPE), [(1, 1), (0, 0), (1, 0)])
 
     def test_abi(self):

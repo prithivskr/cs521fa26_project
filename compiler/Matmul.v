@@ -98,6 +98,10 @@ Definition cells (f : field) : option nat :=
   end.
 Definition field_len_at (k : kernel) (p : pe) (f : identifier) : option nat :=
   match SpadaDeadlock.find_field (placed_at k p) f with Some fl => cells fl | None => None end.
+Definition field_shape (k : kernel) (f : string) (n : nat) : bool :=
+  forallb (fun p => match SpadaDeadlock.find_field (placed_at k p) (named f) with
+    | Some fl => external fl && match cells fl with Some m => Nat.eqb m n | None => false end
+    | None => false end) pes.
 
 Definition is_input (f : identifier) := (id_eqb f (named "a") || id_eqb f (named "b") || id_eqb f (named "c"))%bool.
 
@@ -124,14 +128,18 @@ Definition lift3 (f : atom -> atom -> atom -> option atom) (x y z : option atom)
 
 (** ** The reviewed claim
 
-    For all inputs and all initial scratch contents, the phase order [sched]
-    runs to completion, every PE ran every task it has (and no PE outside
-    the grid has any), every channel is empty, and every [c] cell is the
-    reference value. The kernel passes the race checker (so the values are
-    the program's for any order of map iterations, [race_free_run_task]),
-    and its rendezvous event system is extracted and can never get stuck
-    ([SpadaDeadlock.kernel_check_sound]). *)
+    Every PE on the 2x2 grid declares extern f32 fields [a], [b], [c] of the
+    tile sizes ([field_shape]). For all inputs and all initial scratch
+    contents, the phase order [sched] runs to completion, every PE ran every
+    task it has (and no PE outside the grid has any), every channel is empty,
+    and every [c] cell is the reference value. The kernel passes the race
+    checker (so the values are the program's for any order of map iterations,
+    [race_free_run_task]), and its rendezvous event system is extracted and
+    can never get stuck ([SpadaDeadlock.kernel_check_sound]). *)
 Definition valid (mt kt nt : nat) (k : kernel) (sched : list pe) : Prop :=
+  field_shape k "a" (mt * kt) = true /\
+  field_shape k "b" (kt * nt) = true /\
+  field_shape k "c" (mt * nt) = true /\
   (forall A B S, exists ms pc sto,
      @run_phased _ f32_ops k sched (initial mt kt nt k A B S) (fun _ => 0%nat) (fun _ => []) =
        Some (ms, pc, sto) /\
@@ -909,11 +917,6 @@ Definition pe_eqb (p q : pe) := if pe_dec p q then true else false.
 Definition in_pes p := existsb (pe_eqb p) pes.
 Definition sym_list_eqb (a b : list sym) := if list_eq_dec sym_dec a b then true else false.
 
-Definition field_shape (k : kernel) (f : string) (n : nat) : bool :=
-  forallb (fun p => match SpadaDeadlock.find_field (placed_at k p) (named f) with
-    | Some fl => external fl && match cells fl with Some m => Nat.eqb m n | None => false end
-    | None => false end) pes.
-
 Inductive verdict :=
  | Accepted
  | Shape (reason : string)
@@ -1038,7 +1041,7 @@ Proof.
   unfold check, diagnose.
   destruct (arguments k); [|discriminate]. cbn [negb].
   destruct (forallb (@top_ok sym _) (blocks k)) eqn:Top; [|discriminate]. cbn [negb].
-  destruct (field_shape k "a" (mt * kt) && field_shape k "b" (kt * nt) && field_shape k "c" (mt * nt));
+  destruct (field_shape k "a" (mt * kt) && field_shape k "b" (kt * nt) && field_shape k "c" (mt * nt)) eqn:FShape;
     [|discriminate]. cbn [negb].
   destruct (first_outside sched 0) eqn:Out; [discriminate|].
   destruct (forallb _ pes) eqn:Sends; [|discriminate]. cbn [negb].
@@ -1061,6 +1064,9 @@ Proof.
   { rewrite <- Top. apply forallb_ext'; intros b.
     exact (top_ok_hom (interp (fun _ _ => zero) (fun _ _ => zero) (fun _ _ _ => None))
              (fun _ _ _ => eq_refl) (fun _ _ => eq_refl) (fun _ _ _ => eq_refl) b). }
+  apply andb_true_iff in FShape as [FShapeAB FShapeC].
+  apply andb_true_iff in FShapeAB as [FShapeA FShapeB].
+  refine (conj FShapeA (conj FShapeB (conj FShapeC _))).
   split; [|split; [|split]].
   - intros A B S.
     pose proof (run_phased_hom (interp A B S) (fun _ _ _ => eq_refl) (fun _ _ => eq_refl)

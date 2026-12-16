@@ -34,7 +34,7 @@ F32_BITS = 1 << 32
 MAX_WORDS = 12288  # 48 KiB of f32 per PE
 MAX_STEPS = 5_000_000
 MAX_CHANNEL = 23
-INT, DATA = "int", "data"
+INT, DATA, LOOP, COORD = "int", "data", "loop", "coord"
 _D = object()  # an initialized f32 value; data contents never affect control
 INT_OPS = frozenset({"Plus", "Minus", "Times", "Divide", "Modulo", "Equal", "NotEqual", "Less", "LessEqual",
                      "Greater", "GreaterEqual", "LogicalAnd", "LogicalOr"})
@@ -43,6 +43,32 @@ DATA_OPS = frozenset({"Plus", "Minus", "Times", "Divide"})
 
 def _err(kind: str, msg: str) -> IRError:
     return IRError(kind, msg)
+
+
+def _literal_int(e) -> int | None:
+    """Value SpaDA's ``Expression.eval`` gives for a variable-free int expression.
+
+    Only operators whose evaluation yields a Python ``int`` are accepted;
+    ``/`` yields a float and comparisons a bool, which lower to invalid CSL.
+    """
+    match e:
+        case Constant("I32", Integer(z)):
+            return z
+        case Unary("Negative", v):
+            z = _literal_int(v)
+            return None if z is None else -z
+        case Binary(a, op, b) if op in ("Plus", "Minus", "Times", "Modulo"):
+            x, y = _literal_int(a), _literal_int(b)
+            if x is None or y is None or (op == "Modulo" and y == 0):
+                return None
+            if op == "Plus":
+                return x + y
+            if op == "Minus":
+                return x - y
+            if op == "Times":
+                return x * y
+            return x % y
+    return None
 
 
 @dataclass(frozen=True)
@@ -96,7 +122,7 @@ class _Checker:
             case EVar(i):
                 n = _id0(i)
                 if n in scope:
-                    return scope[n]
+                    return DATA if scope[n] == DATA else INT
                 f = self.fields.get(n)
                 if f is not None and f.scalar:
                     return DATA
@@ -249,7 +275,7 @@ class _Checker:
         if words > MAX_WORDS:
             raise _err("resource", f"{words} f32 words per PE exceed {MAX_WORDS}")
 
-    def dataflow(self, b: Dataflow, phase: int | None, scope: dict) -> None:
+    def dataflow(self, b: Dataflow, phase: int | None, scope: dict) -> frozenset:
         self.coords(b.coords, "Dataflow")
         pts = self.grid_points(b.grid, "Dataflow")
         for s in b.streams:
@@ -271,6 +297,7 @@ class _Checker:
                 case other:
                     raise _err("unsupported", f"stream {n!r} is {type(other).__name__}; only Relative streams are supported")
             scope[n] = StreamInfo(n, dx, dy, pts, phase)
+        return pts
 
     def route(self, n: str, dx: int, dy: int, route) -> None:
         match route.route_hops:
@@ -297,12 +324,18 @@ class _Checker:
             raise _err("abi", "the first block must be the Place")
         self.place(k.blocks[0])
         phase = 0
+        top_grids: list[frozenset] = []
         for b in k.blocks[1:]:
             match b:
                 case Dataflow():
                     if phase:
                         raise _err("unsupported", "kernel-level Dataflow after the first Phase")
-                    self.dataflow(b, None, self.globals)
+                    pts = self.dataflow(b, None, self.globals)
+                    for other in top_grids:
+                        if pts & other:
+                            raise _err("unsupported", "overlapping top-level Dataflow grids at PE "
+                                                      f"{sorted(pts & other)}; Dataflow subgrids must be disjoint")
+                    top_grids.append(pts)
                 case Phase(body):
                     phase += 1
                     self.phase(phase, body)
@@ -315,9 +348,15 @@ class _Checker:
 
     def phase(self, number: int, body: tuple) -> None:
         local: dict[str, StreamInfo] = {}
+        grids: list[frozenset] = []
         for b in body:
             if isinstance(b, Dataflow):
-                self.dataflow(b, number, local)
+                pts = self.dataflow(b, number, local)
+                for other in grids:
+                    if pts & other:
+                        raise _err("unsupported", f"phase {number}: overlapping Dataflow grids at PE "
+                                                  f"{sorted(pts & other)}; Dataflow subgrids must be disjoint")
+                grids.append(pts)
             elif not isinstance(b, Compute):
                 raise _err("unsupported", f"{type(b).__name__} inside a Phase")
         streams = {**self.globals, **local}
@@ -330,7 +369,7 @@ class _Checker:
                 if n in streams:
                     raise _err("invalid", f"Compute coordinate {n!r} shadows a stream")
             pts = self.grid_points(b.grid, f"phase {number} Compute")
-            self.body(b.body, {coords[0]: INT, coords[1]: INT}, streams, set())
+            self.body(b.body, {coords[0]: COORD, coords[1]: COORD}, streams, set())
             for pe in sorted(pts, key=PES.index):
                 if pe in owner:
                     raise _err("invalid", f"PE {pe} has two Compute blocks in phase {number}")
@@ -364,6 +403,9 @@ class _Checker:
         for x in (r.start, r.stop, r.stride):
             if x is not None and self.kind(x, scope) != INT:
                 raise _err("invalid", "loop bounds must be integer expressions")
+            if x is not None and _literal_int(x) is None:
+                raise _err("unsupported", "loop bounds must be constant integer expressions; SpaDA emit_for "
+                                          "evaluates bounds at lowering and cannot emit variable bounds")
         return self.fresh(ids[0].ident, scope, streams, dones)
 
     def body(self, ss: tuple, scope: dict, streams: dict, dones: set) -> None:
@@ -411,6 +453,12 @@ class _Checker:
                         self.array(arr, scope)
                         if len(idx) != 1 or self.kind(idx[0], scope) != INT:
                             raise _err("invalid", f"store to {arr.name!r} needs one integer index")
+                        i0 = idx[0]
+                        loop_var = isinstance(i0, EVar) and scope.get(_id0(i0.id)) == LOOP
+                        if not loop_var and _literal_int(i0) is None:
+                            raise _err("unsupported", f"store to {arr.name!r} has an index SpaDA emit_assignment "
+                                                      "cannot lower; use a literal, a bare loop index, or "
+                                                      "arithmetic on literals")
                     case EVar(i):
                         n = _id0(i)
                         f = self.fields.get(n)
@@ -439,16 +487,16 @@ class _Checker:
                 x = self.fresh(el.ident, scope, streams, dones)
                 if x == k:
                     raise _err("invalid", f"foreach binds {k!r} twice")
-                self.body(body, {**scope, k: INT, x: DATA}, streams, set(dones))
+                self.body(body, {**scope, k: LOOP, x: DATA}, streams, set(dones))
                 self.done(d, scope, streams, dones)
             case Map(ids, ranges, body, d):
                 k = self.loop_index(ids, ranges, scope, streams, dones)
-                self.body(body, {**scope, k: INT}, streams, set(dones))
+                self.body(body, {**scope, k: LOOP}, streams, set(dones))
                 self.map_body(k, body)
                 self.done(d, scope, streams, dones)
             case For(ids, ranges, body):
                 k = self.loop_index(ids, ranges, scope, streams, dones)
-                self.body(body, {**scope, k: INT}, streams, set(dones))
+                self.body(body, {**scope, k: LOOP}, streams, set(dones))
             case Async():
                 raise _err("unsupported", "async blocks (SpadaRaces.race_free)")
             case Await(d):

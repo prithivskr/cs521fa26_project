@@ -4,7 +4,7 @@
 
 The result of compilation is a checked, shape-specialized SpaDA kernel, its generated CSL and launch layout, and the proof and performance evidence for that exact build. SpaDA is the intermediate language and optimizing backend, not the user-facing specification.
 
-This document describes the implemented harness in `compiler/` and the experiment it supports. It separates three things throughout: what the code **checks**, what it only **records** and what remains a **goal**. Nothing here reports a synthesis result or a speedup. Those exist only in the `manifest.json` and `report.json` of an actual run.
+This document describes the implemented harness in `compiler/` and the experiment it supports. It separates three things throughout: what the code **checks**, what it only **records** and what remains a **goal**. Measurements quoted here come only from the recorded runs cited with them (calibration, workload qualification, the six-arm pilot and the final 32-arm experiment). No speedup has been established: the final experiment produced no verified candidate on the large workload and only ties or losses on debug tiles. Any other synthesis or speed result exists only in the `manifest.json` and `report.json` of an actual run.
 
 ## Quick start
 
@@ -225,7 +225,9 @@ The pre-proof validator ([`agentic/ir_check.py`](agentic/ir_check.py)) accepts a
 - One `Place` block first, covering exactly the 2×2 grid from `(0,0)`. Fields are f32 scalars or one-dimensional f32 arrays of literal length. The only external fields are `a`, `b` and `c` of the interface lengths, at most 12,288 f32 words per PE. No kernel parameters or arguments.
 - `a` and `b` may be overwritten. `c` is the only observed output. Other fields must be written before they are read.
 - Streams are `Relative`, carry f32, have a nonzero offset and explicit hops summing to that offset, and use channels 0 to 23. Each channel has one consumer. `Close` is unsupported.
-- Statements: assignment to a scalar or one array element, `Send`, `Receive` into a whole array, `Foreach` over a stream, `Map`, `For`, `Async`, `Await` and `AwaitAll`. Loops have one i32 index and one `start:stop[:step]` range.
+- Statements: assignment to a scalar or one array element, `Send`, `Receive` into a whole array, `Foreach` over a stream, `Map`, `For`, `Async`, `Await` and `AwaitAll`. Loops have one i32 index and one `start:stop[:step]` range whose bounds must be constant-foldable integer expressions with no variables (literal arithmetic is allowed), because SpaDA evaluates them at lowering.
+- An array-store index must be lowerable by SpaDA's `emit_assignment`: an i32 literal, a bare loop, map or foreach index variable, or variable-free integer arithmetic (unary minus, `+`, `-`, `*`, `%`). Bare compute coordinates (`x`, `y`), arithmetic on coordinates or variables, `/`, comparisons and boolean indices are rejected as `unsupported`.
+- `Dataflow` grids must be disjoint within a phase and at top level; overlapping grids are rejected as `unsupported`, matching SpaDA's subgrid canonicalization.
 - Control flow and indices depend only on i32 values: coordinates, loop indices and literals, never f32 data. f32 arithmetic is limited to `+`, `-`, `×` and `÷` and fused multiply-add; only programs whose `c` reduces to the ordered `Times`/`Plus` expression prove. f32 negation is unsupported. Constants are i32 integers, booleans or f32 bit patterns.
 - Reads of uninitialized scratch, i32 overflow, out-of-bounds indices and programs exceeding 5,000,000 statement executions are rejected. If no order completes every task, the failure names each blocked PE, phase and channel; leftover data names each undrained channel.
 
@@ -312,6 +314,37 @@ nix develop -c bash -c 'cd compiler && "$PYTHON" -B benchmark.py table'
 | Large | shared | 4 / 4 | All 4 proved proposals failed to build. No verified implementation. | `cached-split` 13,815, `baseline-split` 14,545; no candidate. |
 
 The only measured candidate is on the small debug workload, where it ties the faster reference (same 7,192-cycle median, overlapping samples, `clear_win` false); a tie is not a speedup. On the large `weak_signal` workload, all references remained compatible (fresh `cached-split` medians 13,812 to 13,816, `baseline-split` 14,542 to 14,545) but no candidate was verified, so there is **no speed claim**. The small workload exists for correctness and telemetry, and the large one has a kernel share below 25% (see [Workload qualification](#workload-qualification)); neither supports a general claim about the strategies. The 197 model calls and 2.9 million tokens also show the pilot's cost, not a convergence result.
+
+**Final 32-arm experiment (`compiler/experiment_results.json`, schema `spada-experiments/1`).** This supersedes the six-arm pilot as the experiment record; the pilot is not part of its totals. Six batches ran with `@cf/zai-org/glm-5.3` over the Workers AI OpenAI-compatible endpoint and SDK 2.10.1, starting from cold arms: a `control` and a `repair` batch at 250,000 tokens per arm (before and after prompt and lowering-diagnostic changes, `fast` feedback), `cycles`, `fast` and `deep` batches at 450,000 tokens per arm on both the debug `2,3,2` and large `6,6,6` workloads, and a two-arm four-worker diagnostic at tile `4,4,4` with 300,000 tokens per arm. Search caps were 1,800 s and 12 launches per arm; fresh validation repeats were 5. Runs were not seeded replications, so they do not isolate a causal effect of feedback, worker count or prompt changes.
+
+| Batch | Feedback | Tokens/arm | Arms | Submitted / proved / measured | Validation outcomes |
+| --- | --- | --- | --- | --- | --- |
+| control | fast | 250,000 | 6 | 9 / 1 / 0 | 6 no candidate |
+| repair | fast | 250,000 | 6 | 1 / 0 / 0 | 6 no candidate |
+| cycles | cycles | 450,000 | 6 | 14 / 7 / 7 | 3 loss, 1 tie, 2 no candidate |
+| fast | fast | 450,000 | 6 | 12 / 6 / 6 | 4 loss, 1 tie, 1 no candidate |
+| deep | deep | 450,000 | 6 | 3 / 2 / 2 | 1 loss, 1 tie, 4 no candidate |
+| workers (`4,4,4`) | fast | 300,000 | 2 | 3 / 3 / 3 | 1 loss, 1 tie |
+
+Totals over all 32 arms: 11,274,916 tokens, 847 model calls, 19 search launches, 1,078 fresh validation runs, 42 submitted, 19 proved and 18 measured proposals (the remaining statuses were 22 incorrect, 1 build_failed and 1 unproved), with 9 losses, 4 ties and 19 no-candidate outcomes. No arm produced a speedup:
+
+- **Large `6,6,6` (`weak_signal`):** the three freshly measured candidates all lost to the faster compatible reference: `cycles/large-shared` 28,908 vs 13,817 cycles, `fast/large-serial` 29,251 vs 13,815, and `fast/large-shared` 16,650 vs 13,818. The other 12 large arms produced no candidate. There is no verified implementation on the ranking workload and no speed claim.
+- **Debug tiles:** four finalists tied and six lost; differences of medians inside overlapping sample ranges are not wins. The `workers` batch is a four-worker diagnostic at `4,4,4`, not a matched comparison of worker counts.
+- **Budget observation:** no search reached candidate measurement at 250,000 tokens; higher-budget batches and the four-worker diagnostic did.
+
+**Historical results versus current checks.** The 32-arm measurements predate changes made after the wave. In `Matmul.v`, `field_shape` is now a conjunct of `valid`, so the theorem statement itself requires extern f32 fields `a`, `b`, `c` of the tile sizes on every PE. `Matmul.check`, `certify` and `diagnose` already enforced those checks during the wave, so acceptance and rejection of kernels is unchanged and no recorded wave verdict is affected; only the standalone theorem was strengthened. In `agentic/ir_check.py`, the pre-proof validator now also rejects, as `unsupported` (hence unproved, not incorrect), store indices that SpaDA's `emit_assignment` cannot lower (only i32 literals, bare loop/map/foreach index variables or variable-free integer arithmetic are accepted; bare compute coordinates are not), loop bounds that are not constant-foldable integer expressions, and overlapping `Dataflow` grids within a phase or at top level. Results that actually lowered and built remain compatible, since these patterns fail lowering or compilation. Proof-only or failed entries that used them would now be rejected earlier as unproved. No recorded result was re-run under the stricter validator; a fresh replay builds a fresh model with updated hashes. An independent model-free check of the new validator over all 37 distinct historical proved IRs with proof evidence found all 25 measured candidates and references still accepted, and all 12 `build_failed` IRs rejected before proof (11 store index, 1 `Dataflow` overlap).
+
+**Workspace resource limit.** Each workspace Rocq process for elaboration and IR export has a 4 GiB memory limit and a 120 s timeout, separate from the proof limits. Large unrolled proposals can exhaust it; agents saw a generic resource-limit message. A model-free replay of the `repair` `large-serial` revision 37 ran out of memory at 4 GiB but materialized at 12 GiB. The search limits were not raised. Workspace failure counts therefore include this limit, not only ill-typed proposals.
+
+**Verified replay artifact and post-search trace.** The first proved and validated `6,6,6` candidate (`cycles` batch, `large-shared`, `w1.0`, IR hash `f6b1854f…`) is archived at [`experiment_artifacts/cycles-large-shared/submission.json`](experiment_artifacts/cycles-large-shared/submission.json) (SHA-256 `058c7fe9…`). It was published after all searches and was not a search input. From `compiler/`:
+
+```bash
+./run replay experiment_artifacts/cycles-large-shared --tile 6,6,6 --proof-only
+```
+
+Its proof covers all inputs in the dataflow model; the unverified backend and output ABI were checked empirically on nine simulator cases. In fresh validation its median was 28,908 cycles against 13,817 for the faster compatible reference, a loss.
+
+One post-search diagnostic launch (no model calls or tokens, not ranked) replayed the clean `exec:pe:0,0` trace of that build: 18,340 window cycles, 12,900 busy and 5,440 idle, with 432 `fmul` and 432 `fadd` instructions and 6,031 integer instructions. The busiest functions were `task_slot_4` (6,095 cycles), `__mulsi3` (3,888) and `__muldi3` (2,772). The trace is consistent with high index-arithmetic cost from division and remainder in array offsets, but it does not identify which expressions caused it or establish the cause of the whole-job gap.
 
 After search, the controller freezes the fastest measured candidate and validates it and the references in a fresh directory as described above. The summary reports **speedup = fastest compatible reference cycles / candidate cycles** (medians), the claim defined [above](#fair-performance-comparison), proof rate, time to first proof and total search cost. If no program passes, the verdict is *no verified implementation*. A correct program that loses is reported as a loss. There is never a fallback to a reference.
 

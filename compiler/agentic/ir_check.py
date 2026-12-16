@@ -26,12 +26,10 @@ from .ir_syntax import (
     IRError, Kernel, Map, Phase, Place, Range, Receive, Relative, Scalar, Select, Send, Slice,
     Stream, Typed, Unary,
 )
+from .job import GridABI
 
-PES: tuple[tuple[int, int], ...] = ((0, 0), (1, 0), (0, 1), (1, 1))
-OUTPUT = "c"
 I32_MIN, I32_MAX = -(1 << 31), (1 << 31) - 1
 F32_BITS = 1 << 32
-MAX_WORDS = 12288  # 48 KiB of f32 per PE
 MAX_STEPS = 5_000_000
 MAX_CHANNEL = 23
 INT, DATA, LOOP, COORD = "int", "data", "loop", "coord"
@@ -109,12 +107,15 @@ def _id0(i: Id) -> str:
 
 
 class _Checker:
-    def __init__(self, kernel: Kernel, shape: tuple[int, int, int]):
+    def __init__(self, kernel: Kernel, abi: GridABI):
         self.kernel = kernel
-        self.shape = shape
+        self.abi = abi
+        self.pes = abi.pes
+        self.pe_set = frozenset(abi.pes)
+        self.pe_index = {pe: i for i, pe in enumerate(self.pes)}
         self.fields: dict[str, FieldInfo] = {}
         self.globals: dict[str, StreamInfo] = {}
-        self.tasks: dict[tuple[int, int], list[Task]] = {pe: [] for pe in PES}
+        self.tasks: dict[tuple[int, int], list[Task]] = {pe: [] for pe in self.pes}
 
     # ------------------------------------------------------------ typing
     def kind(self, e, scope: dict) -> str:
@@ -138,6 +139,8 @@ class _Checker:
             case Constant("F32", FloatBits(bits)):
                 if not 0 <= bits < F32_BITS:
                     raise _err("invalid", f"f32 bit pattern {bits} out of range")
+                if bits & 0x7F800000 == 0x7F800000:
+                    raise _err("unsupported", "NaN and infinity literals have no real interpretation")
                 return DATA
             case Constant(ty, v):
                 raise _err("unsupported", f"constant {type(v).__name__} of type {ty}; use I32 Integer, "
@@ -195,7 +198,8 @@ class _Checker:
         assert v is not _D
         return v
 
-    def points(self, r, what: str, kind: str = "invalid") -> list[int]:
+    def points(self, r, what: str, kind: str = "invalid", axis_max: int | None = None) -> list[int]:
+        limit = max(self.abi.width, self.abi.height) if axis_max is None else axis_max
         match r:
             case Range(lo, None, None):
                 return [self.static_int(lo, what)]
@@ -207,18 +211,20 @@ class _Checker:
                 if st <= 0:
                     raise _err("invalid", f"{what}: non-positive step")
                 count = max(0, (hi - lo + st - 1) // st)
-                if count > 2:
-                    raise _err(kind, f"{what} range has {count} points; grids are within the 2x2 Place")
+                if count > limit:
+                    raise _err(kind, f"{what} range has {count} points; grids are within the "
+                                     f"{self.abi.width}x{self.abi.height} Place")
                 return list(range(lo, lo + count * st, st))
         return [self.static_int(r, what)]
 
     def grid_points(self, g, what: str, kind: str = "invalid") -> frozenset:
-        pts = frozenset((x, y) for x in self.points(g.xrange, what, kind)
-                        for y in self.points(g.yrange, what, kind))
+        pts = frozenset((x, y) for x in self.points(g.xrange, what, kind, self.abi.width)
+                        for y in self.points(g.yrange, what, kind, self.abi.height))
         if not pts:
             raise _err("invalid", f"{what} grid is empty")
-        if not pts <= set(PES):
-            raise _err("invalid", f"{what} grid {sorted(pts)} leaves the 2x2 Place")
+        if not pts <= self.pe_set:
+            raise _err("invalid", f"{what} grid {sorted(pts)} leaves the "
+                                  f"{self.abi.width}x{self.abi.height} Place")
         return pts
 
     def coords(self, cs: tuple, what: str) -> tuple[str, str]:
@@ -239,11 +245,12 @@ class _Checker:
     # ------------------------------------------------------------ structure
     def place(self, b: Place) -> None:
         self.coords(b.coords, "Place")
-        xs, ys = self.points(b.grid.xrange, "Place", "abi"), self.points(b.grid.yrange, "Place", "abi")
-        if xs != [0, 1] or ys != [0, 1]:
-            raise _err("abi", f"the Place grid must be exactly 2x2 from (0,0), got x={xs} y={ys}")
-        mt, kt, nt = self.shape
-        sizes = {"a": mt * kt, "b": kt * nt, "c": mt * nt}
+        xs = self.points(b.grid.xrange, "Place", "abi", self.abi.width)
+        ys = self.points(b.grid.yrange, "Place", "abi", self.abi.height)
+        if xs != list(range(self.abi.width)) or ys != list(range(self.abi.height)):
+            raise _err("abi", f"the Place grid must be exactly {self.abi.width}x{self.abi.height} "
+                              f"from (0,0), got x={xs} y={ys}")
+        sizes = self.abi.external_sizes
         words = 0
         for f in b.fields:
             n = _id0(f.field_id)
@@ -263,17 +270,17 @@ class _Checker:
                     raise _err("unsupported", f"field {n!r} must be an f32 scalar or one-dimensional f32 array")
             if n in sizes:
                 if not f.external or info.scalar or info.length != sizes[n]:
-                    raise _err("abi", f"{n!r} must be an external f32 array of length {sizes[n]} "
-                                      f"for local tiles (mt,kt,nt)={self.shape}")
+                    raise _err("abi", f"{n!r} must be an external f32 array of length {sizes[n]}")
             elif f.external:
-                raise _err("abi", f"external field {n!r}; only a, b and c are external")
+                allowed = ", ".join(sizes)
+                raise _err("abi", f"external field {n!r}; only {allowed} are external")
             words += info.length
             self.fields[n] = info
         missing = [n for n in sizes if n not in self.fields]
         if missing:
             raise _err("abi", f"missing external arrays {missing}")
-        if words > MAX_WORDS:
-            raise _err("resource", f"{words} f32 words per PE exceed {MAX_WORDS}")
+        if words > self.abi.max_words:
+            raise _err("resource", f"{words} f32 words per PE exceed {self.abi.max_words}")
 
     def dataflow(self, b: Dataflow, phase: int | None, scope: dict) -> frozenset:
         self.coords(b.coords, "Dataflow")
@@ -319,7 +326,8 @@ class _Checker:
         if k.parameters:
             raise _err("unsupported", "kernel parameters; the kernel must be fully specialized")
         if k.arguments:
-            raise _err("abi", "kernel arguments; I/O is through the external Place fields a, b, c")
+            fields = ", ".join(self.abi.external_sizes)
+            raise _err("abi", f"kernel arguments; I/O is through the external Place fields {fields}")
         if not k.blocks or not isinstance(k.blocks[0], Place):
             raise _err("abi", "the first block must be the Place")
         self.place(k.blocks[0])
@@ -370,7 +378,7 @@ class _Checker:
                     raise _err("invalid", f"Compute coordinate {n!r} shadows a stream")
             pts = self.grid_points(b.grid, f"phase {number} Compute")
             self.body(b.body, {coords[0]: COORD, coords[1]: COORD}, streams, set())
-            for pe in sorted(pts, key=PES.index):
+            for pe in sorted(pts, key=self.pe_index.__getitem__):
                 if pe in owner:
                     raise _err("invalid", f"PE {pe} has two Compute blocks in phase {number}")
                 owner[pe] = b
@@ -511,16 +519,22 @@ class _Checker:
 
     # ------------------------------------------------------------ schedule
     def schedule(self) -> list[tuple[int, int]]:
-        mem = {pe: {f.name: [f.external] * f.length for f in self.fields.values()} for pe in PES}
+        mem = {
+            pe: {
+                f.name: [self.abi.field(f.name).initialized_on_entry if f.external else False] * f.length
+                for f in self.fields.values()
+            }
+            for pe in self.pes
+        }
         store: dict = {}
-        events: dict = {pe: [] for pe in PES}
-        pc = {pe: 0 for pe in PES}
+        events: dict = {pe: [] for pe in self.pes}
+        pc = {pe: 0 for pe in self.pes}
         memo: dict = {}
         steps = [0]
         order: list[tuple[int, int]] = []
         while True:
-            pending = sorted((pe for pe in PES if pc[pe] < len(self.tasks[pe])),
-                             key=lambda pe: (self.tasks[pe][pc[pe]].phase, PES.index(pe)))
+            pending = sorted((pe for pe in self.pes if pc[pe] < len(self.tasks[pe])),
+                             key=lambda pe: (self.tasks[pe][pc[pe]].phase, self.pe_index[pe]))
             if not pending:
                 break
             for pe in pending:
@@ -548,28 +562,28 @@ class _Checker:
             raise _err("undrained", "; ".join(f"{_chan(ch)} keeps {n} values" for ch, n in sorted(left.items())))
         if not order:
             raise _err("invalid", "no PE runs any Compute block")
-        _rendezvous(events)
+        _rendezvous(events, self.pes)
         return order
 
 
-def _rendezvous(events: dict) -> None:
+def _rendezvous(events: dict, pes: tuple[tuple[int, int], ...]) -> None:
     """``SpadaDeadlock.check``: drain per-PE event runs by matching send/receive heads.
 
     Events are run-length encoded ``[send?, chan, count]``. The system is
     confluent, so any maximal matching order decides deadlock freedom.
     """
     runs = {pe: [r[:] for r in evs] for pe, evs in events.items()}
-    head = {pe: 0 for pe in PES}
+    head = {pe: 0 for pe in pes}
     progress = True
     while progress:
         progress = False
-        for pe in PES:
+        for pe in pes:
             if head[pe] == len(runs[pe]):
                 continue
             send, ch, n = runs[pe][head[pe]]
             if not send:
                 continue
-            rx = next((q for q in PES if q != pe and head[q] < len(runs[q])
+            rx = next((q for q in pes if q != pe and head[q] < len(runs[q])
                        and runs[q][head[q]][:2] == [False, ch]), None)
             if rx is None:
                 continue
@@ -580,7 +594,7 @@ def _rendezvous(events: dict) -> None:
                 if not left:
                     head[q] += 1
             progress = True
-    stuck = [pe for pe in PES if head[pe] < len(runs[pe])]
+    stuck = [pe for pe in pes if head[pe] < len(runs[pe])]
     if stuck:
         desc = "; ".join(f"PE {pe} waits to {'send on' if runs[pe][head[pe]][0] else 'receive from'} "
                          f"{_chan(runs[pe][head[pe]][1])}" for pe in stuck)
@@ -623,7 +637,7 @@ class _Run:
                 if n in env:
                     return env[n]
                 if not self.mem[n][0]:
-                    raise _err("uninitialized", f"{self.where()} reads scratch {n!r} before writing it")
+                    raise _err("uninitialized", f"{self.where()} reads {n!r} before writing it")
                 return _D
             case Constant(_, Integer(z)):
                 return z
@@ -648,7 +662,7 @@ class _Run:
                 if not 0 <= k < len(flags):
                     raise _err("invalid", f"{self.where()} indexes {n!r} (length {len(flags)}) at {k}")
                 if not flags[k]:
-                    raise _err("uninitialized", f"{self.where()} reads scratch {n}[{k}] before writing it")
+                    raise _err("uninitialized", f"{self.where()} reads {n}[{k}] before writing it")
                 return _D
         raise AssertionError(e)
 
@@ -771,10 +785,9 @@ class _Run:
                 raise AssertionError(s)
 
 
-def check(kernel: Kernel, shape: tuple[int, int, int]) -> list[tuple[int, int]]:
-    if (not isinstance(shape, tuple) or len(shape) != 3
-            or not all(type(d) is int and d > 0 for d in shape)):
-        raise ValueError(f"shape must be a tuple of three positive ints, got {shape!r}")
-    checker = _Checker(kernel, shape)
+def check(kernel: Kernel, abi: GridABI) -> list[tuple[int, int]]:
+    if not isinstance(abi, GridABI):
+        raise ValueError(f"abi must be a GridABI, got {abi!r}")
+    checker = _Checker(kernel, abi)
     checker.check_structure()
     return checker.schedule()

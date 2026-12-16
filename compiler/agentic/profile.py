@@ -30,6 +30,7 @@ import shutil
 from statistics import median
 from typing import Callable
 
+from .job import CompiledJob, GridABI
 from .profile_csl import (INSTRUMENTATION_VERSION, MARK_WORDS, TAG_CAL_A, TAG_CAL_B, TAG_LAUNCH_END,
                           TAG_STOP, CslError, Program, code_counts, instrument, lowering_stats, read_program)
 from .profile_elf import PcMap, RUNTIME_PREFIXES, ElfError, Elf, memory_summary, read_elf, user_symbols
@@ -40,8 +41,8 @@ QUESTIONS = ("time", "exec", "wait")
 MAX_LOG_BYTES = 512 << 20
 # Marks per PE: 4 fixed + 2 per task run, budgeting MARK_RUNS_PER_TASK runs per task.
 # Every mark costs 4 u16 words of 16-bit memcpy readback, and the simulator's
-# always-on CTF trace grows with readback cycles (1024 words/PE gave 259 MB on
-# the 2x2 SUMMA build), so the buffer is sized from the program, not fixed.
+# always-on CTF trace grows with readback cycles (1024 words/PE produced a
+# 259 MB trace on a small grid), so the buffer is sized from the program, not fixed.
 MARK_RUNS_PER_TASK = 8
 MAX_MARKS = 512
 TIME_RUN_LOG_BYTES = 1 << 30
@@ -532,22 +533,32 @@ def _build_fingerprint(directory: Path, program: Program) -> bytes:
     return h.digest()
 
 
-def _cache_key(directory: Path, question: str, target: str, shape: tuple[int, int, int], case: str,
+def _coerce_abi(abi: GridABI | CompiledJob) -> GridABI:
+    if isinstance(abi, CompiledJob):
+        abi = abi.abi
+    if not isinstance(abi, GridABI):
+        raise ValueError(f"abi must be a GridABI or CompiledJob, got {type(abi).__name__}")
+    return abi
+
+
+def _cache_key(directory: Path, question: str, target: str, abi: GridABI | CompiledJob,
                program: Program, max_log_bytes: int) -> str:
+    resolved = _coerce_abi(abi)
     h = hashlib.sha256(_build_fingerprint(directory, program))
     h.update(json.dumps([DIAGNOSE_VERSION, INSTRUMENTATION_VERSION, MARK_RUNS_PER_TASK, MAX_MARKS,
-                         question, target, list(shape), case, max_log_bytes]).encode())
+                         question, target, resolved.to_dict(), max_log_bytes], sort_keys=True).encode())
     return h.hexdigest()[:24]
 
 
-def _replay_key(directory: Path, shape: tuple[int, int, int], case: str, program: Program) -> str:
+def _replay_key(directory: Path, abi: GridABI | CompiledJob, program: Program) -> str:
+    resolved = _coerce_abi(abi)
     h = hashlib.sha256(_build_fingerprint(directory, program))
-    h.update(json.dumps([DIAGNOSE_VERSION, list(shape), case]).encode())
+    h.update(json.dumps([DIAGNOSE_VERSION, resolved.to_dict()], sort_keys=True).encode())
     return h.hexdigest()[:24]
 
 
 def _find_replay(directory: Path, replay_key: str, mode: str, max_log_bytes: int) -> tuple[Path, dict] | None:
-    """Reuse a clean (ok=True) trace log already captured for this exact build/shape/case."""
+    """Reuse a clean (ok=True) trace log already captured for this exact build/ABI."""
     replays = directory / "diagnose" / "_replays"
     candidates = [(mode, False)]
     if mode == "inst_trace":
@@ -591,22 +602,21 @@ def _save_replay(directory: Path, replay_key: str, mode: str, log: Path, result:
                                      "result": saved_result}, indent=1) + "\n")
 
 
-def _validate_inputs(shape, max_log_bytes) -> tuple[int, int, int]:
-    if (not isinstance(shape, (tuple, list)) or len(shape) != 3
-            or any(type(n) is not int or n < 1 for n in shape)):
-        raise ValueError(f"shape must be three positive ints (mt, kt, nt), got {shape!r}")
+def _validate_inputs(abi: GridABI | CompiledJob, max_log_bytes) -> GridABI:
+    resolved = _coerce_abi(abi)
     if type(max_log_bytes) not in (int, float) or not max_log_bytes > 0 or max_log_bytes == float("inf"):
         raise ValueError(f"max_log_bytes must be a positive finite number, got {max_log_bytes!r}")
-    return int(shape[0]), int(shape[1]), int(shape[2])
+    return resolved
 
 
-def _preflight(directory: Path, manifest: dict, shape: tuple[int, int, int], *,
+def _preflight(directory: Path, manifest: dict, abi: GridABI | CompiledJob, *,
                using_default_target: bool, check_elfs: bool) -> None:
     """Validate build preconditions before spending copytree or reserve_launch()."""
+    resolved = _coerce_abi(abi)
     if manifest.get("status") != "built":
         raise ValueError(f"no successful build in {directory.name}")
-    if "shape" in manifest and manifest["shape"] != list(shape):
-        raise ValueError(f"build shape {manifest['shape']} != requested {list(shape)}")
+    if "abi" in manifest and manifest["abi"] != resolved.to_dict():
+        raise ValueError(f"build ABI {manifest['abi']} != requested {resolved.to_dict()}")
     if using_default_target:
         if shutil.which("cs_python") is None:
             raise ValueError("cs_python not on PATH; run inside `nix develop`")
@@ -629,12 +639,18 @@ def _run_summary(result: dict, directory: Path) -> dict:
 
 
 def _latest_clean(directory: Path) -> dict | None:
-    runs = sorted((p for p in (directory / "runs").glob("*-fast") if (p / "result.json").is_file()),
-                  key=lambda p: p.name)
+    runs_dir = directory / "runs"
+    if not runs_dir.is_dir():
+        return None
+    runs = sorted(
+        (p for p in runs_dir.iterdir()
+         if p.is_dir() and re.fullmatch(r"\d+-run", p.name) and (p / "result.json").is_file()),
+        key=lambda p: int(p.name.split("-", 1)[0]),
+    )
     return json.loads((runs[-1] / "result.json").read_text()) if runs else None
 
 
-def diagnose(directory: Path, region: str, ir: dict, shape: tuple[int, int, int],
+def diagnose(directory: Path, region: str, ir: dict, abi: GridABI | CompiledJob,
              reserve_launch: Callable[[], None], *, simulate: Callable | None = None,
              compile_csl: Callable | None = None, max_log_bytes: int = MAX_LOG_BYTES) -> dict:
     """Answer one question about one region with at most one simulator launch.
@@ -642,7 +658,7 @@ def diagnose(directory: Path, region: str, ir: dict, shape: tuple[int, int, int]
     ``simulate``/``compile_csl`` default to ``agentic.target``'s functions.
     """
     directory = Path(directory)
-    shape = _validate_inputs(shape, max_log_bytes)
+    resolved_abi = _validate_inputs(abi, max_log_bytes)
     question, target = parse_region(region)
     program = read_program(directory)
     manifest = _build_manifest(directory)
@@ -651,7 +667,7 @@ def diagnose(directory: Path, region: str, ir: dict, shape: tuple[int, int, int]
     kernel = ir.get("name") or manifest.get("kernel")
     if not isinstance(kernel, str):
         raise ValueError("kernel name unavailable")
-    key = _cache_key(directory, question, target, shape, "fast", program, int(max_log_bytes))
+    key = _cache_key(directory, question, target, resolved_abi, program, int(max_log_bytes))
     work = directory / "diagnose" / key
     cached = work / "finding.json"
     if cached.is_file():
@@ -666,7 +682,7 @@ def diagnose(directory: Path, region: str, ir: dict, shape: tuple[int, int, int]
     launches_used = 0
     reused_trace = False
     if question == "time":
-        _preflight(directory, manifest, shape, using_default_target=using_default_sim, check_elfs=False)
+        _preflight(directory, manifest, resolved_abi, using_default_target=using_default_sim, check_elfs=False)
         try:
             inst = instrument(program, kernel, _mark_capacity(program))
         except CslError as e:
@@ -693,7 +709,7 @@ def diagnose(directory: Path, region: str, ir: dict, shape: tuple[int, int, int]
         reserve_launch()
         launches_used = 1
         try:
-            result = simulate(copy, shape, case="fast", trace=False,
+            result = simulate(copy, resolved_abi, trace=False,
                               extra_u16={"__prof_marks": MARK_WORDS * inst.capacity, "__prof_count": 1},
                               max_log_bytes=TIME_RUN_LOG_BYTES)
         except (RuntimeError, OSError) as e:
@@ -703,13 +719,13 @@ def diagnose(directory: Path, region: str, ir: dict, shape: tuple[int, int, int]
         out = _time_analysis(result, inst, program, scope, clean)
     else:
         mode = "inst_trace" if question == "exec" else "inst_trace,landing,router"
-        rkey = _replay_key(directory, shape, "fast", program)
+        rkey = _replay_key(directory, resolved_abi, program)
         prior = _find_replay(directory, rkey, mode, int(max_log_bytes))
         if prior is not None:
             log, result = prior
             reused_trace = True
         else:
-            _preflight(directory, manifest, shape, using_default_target=using_default_sim, check_elfs=True)
+            _preflight(directory, manifest, resolved_abi, using_default_target=using_default_sim, check_elfs=True)
             if work.exists():
                 shutil.rmtree(work)
             copy = work / "build"
@@ -720,7 +736,7 @@ def diagnose(directory: Path, region: str, ir: dict, shape: tuple[int, int, int]
             reserve_launch()
             launches_used = 1
             try:
-                result = simulate(copy, shape, case="fast", trace=mode)
+                result = simulate(copy, resolved_abi, trace=mode)
             except (RuntimeError, OSError) as e:
                 return _final(work, directory, {**base, "launches": 1, "coverage": {"complete": False},
                                                 "findings": [], "error": f"diagnostic simulation failed: {_short(e)}",
@@ -728,7 +744,7 @@ def diagnose(directory: Path, region: str, ir: dict, shape: tuple[int, int, int]
             run_dir_val = result.get("run_dir")
             log = Path(run_dir_val) / "sim.log" if run_dir_val else None
             if log is None or not log.is_file():
-                uncertainty = (["the diagnostic run did not reproduce a correct, complete output; "
+                uncertainty = (["the diagnostic run did not complete cleanly; "
                                 "its timings do not describe the clean candidate"]
                                if result.get("ok") is not True else [])
                 return _final(work, directory, {**base, "launches": 1, "coverage": {"complete": False},
@@ -758,7 +774,7 @@ def diagnose(directory: Path, region: str, ir: dict, shape: tuple[int, int, int]
             out["uncertainty"].append(f"{trace.malformed} trace line(s) did not parse: coverage is incomplete")
     out["run"] = _run_summary(result, directory)
     if result.get("ok") is not True:
-        out["uncertainty"].insert(0, "the diagnostic run did not reproduce a correct, complete output; "
+        out["uncertainty"].insert(0, "the diagnostic run did not complete cleanly; "
                                      "its timings do not describe the clean candidate")
     if elf_notes:
         out.setdefault("notes", []).extend(elf_notes[:TOP])
@@ -792,14 +808,14 @@ def _final(work: Path, directory: Path, payload: dict, *, cache: bool = True) ->
 
 def _determinism(result: dict, clean: dict | None) -> dict:
     if clean is None:
-        return {"checked": False, "reason": "no clean fast run found under runs/"}
+        return {"checked": False, "reason": "no clean run found under runs/"}
     a, b = result.get("pe_cycles"), clean.get("pe_cycles")
     if (not isinstance(a, list) or not isinstance(b, list) or not a or len(a) != len(b)
             or any(type(v) is not int for v in a) or any(type(v) is not int for v in b)):
         return {"checked": False, "reason": "per-PE cycles missing in one of the runs"}
     return {"checked": True, "pe_cycles_equal": a == b,
             "max_abs_pe_cycle_difference": max(abs(x - y) for x, y in zip(a, b)),
-            "note": "per-PE TSC of the replay vs the latest clean fast run"}
+            "note": "per-PE TSC of the replay vs the latest clean run"}
 
 
 def _pe_name(pe) -> str:

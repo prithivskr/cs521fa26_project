@@ -1,15 +1,17 @@
-"""Pinned SpaDA lowering, CSL compilation and WSE-3 simulation for the matmul job.
+"""Pinned SpaDA lowering, CSL compilation and WSE-3 simulation for any ``GridABI``.
 
 ``build`` turns a checked IR (the parsed JSON of ``Spada.export``) into CSL and
-ELFs with the optimized SpaDA pipeline. ``simulate`` runs the frozen host
-loader (``runner.py``) once under ``cs_python`` and checks the device output
-bit-for-bit against the job oracle. Everything is persisted in the build
-directory; each simulation gets a fresh ``runs/<NNN>-<case>[-trace]`` folder.
+ELFs with the optimized SpaDA pipeline. ``simulate`` runs the generic host
+loader (``runner.py``) once under ``cs_python`` with deterministic timing inputs
+derived purely from ``GridABI`` and records cycle counts, per-PE timestamps and
+output digests. Everything is persisted in the build directory; each simulation
+gets a fresh ``runs/<NNN>-run[-trace][-extra]`` folder.
 
-Trust: the backend (SpaDA, cslc, simulator) is not proved. Lowering, compiling
-and simulating run in child processes with an allow-listed environment
-(no credentials), private temporary directories, wall-clock limits and, for
-simulations, an output-size limit. ``verif/`` is only read (``python -B``).
+Trust: SpaDA lowering and ``cslc`` are trusted; correctness is established by
+the formal Rocq refinement proof over the IR. Lowering, compiling and simulating
+run in child processes with an allow-listed environment (no credentials),
+private temporary directories, wall-clock limits and, for simulations, an
+output-size limit. ``verif/`` is only read (``python -B``).
 """
 from __future__ import annotations
 
@@ -27,14 +29,11 @@ from typing import Any
 
 import numpy as np
 
+from .job import CompiledJob, GridABI, timing_inputs
 from .proof import canonical
 
-P = 2  # Fixed compute budget: a PxP PE rectangle at the kernel origin.
-GRID = (P, P)
 ARCH = "wse3"
-FABRIC_DIMS = (P + 7, P + 2)  # Same fabric as verif/benchmarks/summa_wse3.sh.
-FABRIC_OFFSETS = (4, 1)
-# spada_bridge.py defaults with --arch wse3 --benchmarking (verif Full.mk summa-perf-sources).
+# spada_bridge.py defaults with --arch wse3 --benchmarking.
 LOWERING = {
     "disable_benchmarking": False,
     "disable_asynchronous": False,
@@ -46,13 +45,7 @@ LOWERING = {
     "close_elision": True,
     "disable_switching": False,
 }
-CSLC_ARGV = ["cslc", f"--arch={ARCH}", "layout.csl",
-             f"--fabric-dims={FABRIC_DIMS[0]},{FABRIC_DIMS[1]}",
-             f"--fabric-offsets={FABRIC_OFFSETS[0]},{FABRIC_OFFSETS[1]}",
-             "--memcpy", "--channels=1", "-o", "out"]
 TRACE_MODES = frozenset({"inst_trace", "landing", "router"})
-# Loader-owned device symbols; a kernel or extra readback may not reuse them.
-FIXED_SYMBOLS = frozenset({"a", "b", "c", "__benchmark_start", "__benchmark_stop"})
 # The only sim_stats stop cause seen for completed launches (a stalled kernel
 # aborts the host before sim_stats.json is written).
 CLEAN_STOP = "Stopped due to idleness"
@@ -73,7 +66,6 @@ VERIF = COMPILER_ROOT.parent / "verif"
 BRIDGE = VERIF / "spada_bridge.py"
 RUNNER = Path(__file__).resolve().with_name("runner.py")
 IDENTIFIER = re.compile(r"[A-Za-z][A-Za-z0-9_]*\Z")
-CASE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,95}\Z")  # e.g. "fast", "random:<seed>"
 EXCEPTION_LINE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception):\s*(.*)$")
 HOST_PATH = re.compile(r"(?<![A-Za-z0-9._@+-])(?:/[A-Za-z0-9._@+-]+){2,}")
 LOWER_GUIDANCE_INDEX = (
@@ -130,13 +122,34 @@ class TargetError(RuntimeError):
         self.log = log
 
 
-def build(ir: dict, directory: Path, shape: tuple[int, int, int]) -> None:
-    """Lower ``ir`` and compile it for the fixed 2x2 loader into ``directory``.
+def _abi(abi: GridABI | CompiledJob) -> GridABI:
+    if isinstance(abi, CompiledJob):
+        abi = abi.abi
+    if not isinstance(abi, GridABI):
+        raise TargetError("input", f"abi must be a GridABI or CompiledJob, got {type(abi).__name__}")
+    return abi
+
+
+def cslc_argv(abi: GridABI) -> list[str]:
+    """Pinned ``cslc`` command line for ``abi``."""
+    resolved = _abi(abi)
+    dims = resolved.effective_fabric_dims
+    offsets = resolved.fabric_offsets
+    return [
+        "cslc", f"--arch={ARCH}", "layout.csl",
+        f"--fabric-dims={dims[0]},{dims[1]}",
+        f"--fabric-offsets={offsets[0]},{offsets[1]}",
+        "--memcpy", "--channels=1", "-o", "out",
+    ]
+
+
+def build(ir: dict, directory: Path, abi: GridABI | CompiledJob) -> None:
+    """Lower ``ir`` and compile it for ``abi`` into ``directory``.
 
     Raises TargetError (stage ``input``, ``lower``, ``interface`` or ``compile``)
     with the relevant log; ``build.json`` records the outcome either way.
     """
-    mt, kt, nt = _shape(shape)
+    resolved = _abi(abi)
     directory = Path(directory)
     if not directory.is_absolute():
         raise TargetError("input", "build directory must be absolute")
@@ -149,7 +162,7 @@ def build(ir: dict, directory: Path, shape: tuple[int, int, int]) -> None:
     kernel = ir.get("name")
     if not isinstance(kernel, str) or not IDENTIFIER.match(kernel):
         raise TargetError("input", "kernel name must be a plain identifier")
-    if kernel in FIXED_SYMBOLS:
+    if kernel in resolved.fixed_symbols:
         raise TargetError("input", f"kernel name {kernel!r} collides with a loader symbol")
     if ir.get("arguments") != []:
         raise TargetError("input", "the fixed loader passes no kernel arguments or host streams")
@@ -159,18 +172,17 @@ def build(ir: dict, directory: Path, shape: tuple[int, int, int]) -> None:
         raise TargetError("input", f"IR is not canonical JSON: {error}") from None
     (directory / "ir.json").write_text(ir_text)
     manifest: dict[str, Any] = {
-        "version": 1,
+        "version": 2,
         "status": "lowering",
         "kernel": kernel,
-        "shape": [mt, kt, nt],
-        "grid": list(GRID),
-        "global_shape": [P * mt, P * kt, P * nt],
-        "interface": {"a": mt * kt, "b": kt * nt, "c": mt * nt},
+        "abi": resolved.to_dict(),
+        "grid": list(resolved.grid),
+        "interface": resolved.external_sizes,
         "arch": ARCH,
         "lowering": LOWERING,
-        "fabric_dims": list(FABRIC_DIMS),
-        "fabric_offsets": list(FABRIC_OFFSETS),
-        "cslc": CSLC_ARGV,
+        "fabric_dims": list(resolved.effective_fabric_dims),
+        "fabric_offsets": list(resolved.fabric_offsets),
+        "cslc": cslc_argv(resolved),
         "ir_sha256": _sha256(ir_text.encode()),
         "bridge": {"path": str(BRIDGE), "sha256": _file_sha256(BRIDGE)},
         "sdk": {"cslc": _resolved("cslc"), "cs_python": _resolved("cs_python")},
@@ -201,13 +213,9 @@ def build(ir: dict, directory: Path, shape: tuple[int, int, int]) -> None:
     for name, text in sources.items():
         (raw / name).write_text(text)
     try:
-        manifest["rectangle"] = list(validate_csl(sources, kernel, (mt, kt, nt)))
-        adapted, manifest["output_abi"] = adapt_output_abi(sources, (mt, kt, nt))
+        manifest["rectangle"] = list(validate_csl(sources, kernel, resolved))
     except ValueError as error:
         _fail(directory, manifest, "interface", str(error))
-    for name, text in adapted.items():
-        (directory / name).write_text(text)
-    manifest["adapted_csl"] = {name: _sha256(text.encode()) for name, text in adapted.items()}
     manifest["status"] = "compiling"
     _write_json(directory / "build.json", manifest)
     compile_csl(directory)
@@ -217,8 +225,7 @@ def compile_csl(directory: Path) -> None:
     """(Re)run the persisted cslc command on the CSL in ``directory``.
 
     Used by ``build`` and by diagnostic copies that edit CSL in place. Updates
-    the CSL/ELF hashes and status in ``build.json``; ``csl_modified`` records
-    whether the compiled CSL differs from what SpaDA emitted.
+    the CSL/ELF hashes and status in ``build.json``.
     """
     directory = Path(directory).resolve()
     manifest = _manifest(directory)
@@ -231,8 +238,6 @@ def compile_csl(directory: Path) -> None:
     if cslc is None:
         _fail(directory, manifest, "compile", "cslc not on PATH; run inside `nix develop`")
     manifest["csl"] = {path.name: _file_sha256(path) for path in sorted(directory.glob("*.csl"))}
-    # True for diagnostic copies whose CSL was edited after the output ABI adapter.
-    manifest["csl_modified"] = manifest["csl"] != manifest["adapted_csl"]
     manifest["sdk"] = {"cslc": _resolved("cslc"), "cs_python": _resolved("cs_python")}
     tmp = _private_tmp(directory / ".tmp")
     try:
@@ -250,30 +255,26 @@ def compile_csl(directory: Path) -> None:
     _write_json(directory / "build.json", manifest)
 
 
-def simulate(directory: Path, shape: tuple[int, int, int], *, case: str = "fast",
+def simulate(directory: Path, abi: GridABI | CompiledJob, *,
              trace: bool | str = False, extra_u16: dict[str, int] | None = None,
              timeout: float | None = None, max_log_bytes: int | None = None) -> dict:
-    """Run the built kernel once on the WSE-3 simulator with the fixed loader.
+    """Run the built kernel once on the WSE-3 simulator with the generic loader.
 
     ``trace``: False, True (== "inst_trace") or a comma list of
     {inst_trace, landing, router} passed as SINGULARITYENV_SIMFABRIC_DEBUG.
     ``extra_u16`` names extra u16 arrays (words per PE) that layout.csl exports
-    as ``[*]u16``; they are read after C. ``timeout`` (seconds) and
-    ``max_log_bytes`` override the frozen defaults; they must be positive.
+    as ``[*]u16``; they are read after the output fields. ``timeout`` (seconds)
+    and ``max_log_bytes`` override the frozen defaults; they must be positive.
     Returns a JSON-serializable dict (also stored as ``<run_dir>/result.json``);
-    ``ok`` requires a clean simulator exit, complete timing and an exact oracle match.
+    ``ok`` requires a clean simulator exit, all expected outputs and complete timing.
     """
-    from .oracle import compare, expected, inputs
-
-    mt, kt, nt = _shape(shape)
+    resolved = _abi(abi)
     directory = Path(directory).resolve()
     manifest = _manifest(directory)
     if manifest.get("status") != "built":
         raise TargetError("input", f"no successful build in {directory}")
-    if manifest["shape"] != [mt, kt, nt]:
-        raise TargetError("input", f"build shape {manifest['shape']} != requested {[mt, kt, nt]}")
-    if not isinstance(case, str) or not CASE_NAME.match(case):
-        raise TargetError("input", "case must be a short file-name-safe string")
+    if manifest.get("abi") != resolved.to_dict():
+        raise TargetError("input", f"build ABI {manifest.get('abi')} != requested {resolved.to_dict()}")
     debug = _trace_modes(trace)
     timeout = _positive("timeout", timeout, TRACE_TIMEOUT if debug else SIMULATE_TIMEOUT)
     max_log_bytes = _positive_int("max_log_bytes", max_log_bytes, TRACE_LOG_BYTES if debug else FAST_LOG_BYTES)
@@ -281,7 +282,7 @@ def simulate(directory: Path, shape: tuple[int, int, int], *, case: str = "fast"
     exports = _exports((directory / "layout.csl").read_text())
     for name, count in extras.items():
         if (not isinstance(name, str) or not IDENTIFIER.match(name.lstrip("_")) or type(count) is not int
-                or count < 1 or name in FIXED_SYMBOLS or name == manifest["kernel"]):
+                or count < 1 or name in resolved.fixed_symbols or name == manifest["kernel"]):
             raise TargetError("input", f"invalid extra_u16 entry {name!r}")
         if exports.get(name) not in (["[*]u16,true"], ["[*]u16,false"]):
             raise TargetError("input", f"layout.csl does not export {name!r} once as [*]u16")
@@ -293,22 +294,33 @@ def simulate(directory: Path, shape: tuple[int, int, int], *, case: str = "fast"
     if cs_python is None:
         raise TargetError("simulate", "cs_python not on PATH; run inside `nix develop`")
 
-    a, b = inputs((mt, kt, nt), case)
-    shapes = ((P * mt, P * kt), (P * kt, P * nt))
-    if not (isinstance(a, np.ndarray) and isinstance(b, np.ndarray) and a.dtype == np.float32
-            and b.dtype == np.float32 and (a.shape, b.shape) == shapes):
-        raise TargetError("oracle", f"oracle.inputs must return float32 arrays of shapes {shapes}")
-    want = np.ascontiguousarray(expected(a, b), dtype=np.float32)
-
-    run_dir = _new_run_dir(directory, case, debug, bool(extras))
-    a_bits = np.ascontiguousarray(a).view(np.uint32)
-    b_bits = np.ascontiguousarray(b).view(np.uint32)
-    np.save(run_dir / "A_bits.npy", a_bits)
-    np.save(run_dir / "B_bits.npy", b_bits)
-    np.save(run_dir / "expected_bits.npy", want.view(np.uint32))
+    packed = timing_inputs(resolved)
+    run_dir = _new_run_dir(directory, debug, bool(extras))
+    inputs_sha256: dict[str, str] = {}
+    upload_spec = []
+    for f in resolved.uploads:
+        arr = np.ascontiguousarray(packed[f.name], dtype=np.uint32)
+        if arr.shape != (resolved.height, resolved.width, f.length):
+            raise TargetError("input", f"timing input for {f.name!r} has wrong shape {arr.shape}")
+        fname = f"in_{f.name}.npy"
+        np.save(run_dir / fname, arr)
+        inputs_sha256[f.name] = _sha256(arr.tobytes())
+        upload_spec.append({"symbol": f.name, "file": fname, "words": f.length})
+    download_spec = [
+        {"symbol": f.name, "file": f"out_{f.name}.npy", "words": f.length}
+        for f in resolved.downloads
+    ]
     shutil.copyfile(RUNNER, run_dir / "runner.py")
-    config = {"out": str(directory / "out"), "run_dir": str(run_dir), "kernel": manifest["kernel"],
-              "shape": [mt, kt, nt], "extra_u16": extras, "simfab_numthreads": SIM_THREADS}
+    config = {
+        "out": str(directory / "out"),
+        "run_dir": str(run_dir),
+        "kernel": manifest["kernel"],
+        "grid": list(resolved.grid),
+        "uploads": upload_spec,
+        "downloads": download_spec,
+        "extra_u16": extras,
+        "simfab_numthreads": SIM_THREADS,
+    }
     _write_json(run_dir / "config.json", config)
     tmp = _private_tmp(run_dir / "tmp")
     env = _environment(tmp, {"SINGULARITYENV_SIMFABRIC_DEBUG": debug} if debug else None)
@@ -327,13 +339,13 @@ def simulate(directory: Path, shape: tuple[int, int, int], *, case: str = "fast"
     result: dict[str, Any] = {
         "ok": False,
         "status": "ok",
-        "case": case,
         "debug": debug,
         "kernel": manifest["kernel"],
-        "shape": [mt, kt, nt],
+        "abi": resolved.to_dict(),
+        "grid": list(resolved.grid),
         "run_dir": str(run_dir),
         "cycles": cycles if type(cycles) is int else None,
-        "pe_coords": [[x, y] for y in range(P) for x in range(P)],
+        "pe_coords": [[x, y] for x, y in resolved.pes],
         "pe_cycles": runner.get("pe_cycles", []),
         "pe_timestamps": {"start": runner.get("pe_start", []), "stop": runner.get("pe_stop", [])},
         "extra_u16": extras,
@@ -344,13 +356,18 @@ def simulate(directory: Path, shape: tuple[int, int, int], *, case: str = "fast"
                       "rand_seed": simconfig.get("randSeed")},
         "stage": runner.get("stage") or (progress.get("stages") or [["not started"]])[-1][0],
         "process": outcome,
-        "inputs_sha256": {"A": _sha256(a_bits.tobytes()), "B": _sha256(b_bits.tobytes())},
-        "build": {"ir_sha256": manifest["ir_sha256"], "lowered_csl": manifest["lowered_csl"],
-                  "adapted_csl": manifest["adapted_csl"], "output_abi": manifest["output_abi"],
-                  "csl": manifest["csl"], "csl_modified": manifest["csl_modified"],
-                  "elf": manifest["elf"], "lowering": manifest["lowering"], "cslc": manifest["cslc"],
-                  "spada_source": manifest.get("spada_source"), "sdk": manifest["sdk"],
-                  "loader_sha256": _file_sha256(run_dir / "runner.py")},
+        "inputs_sha256": inputs_sha256,
+        "build": {
+            "ir_sha256": manifest["ir_sha256"],
+            "lowered_csl": manifest["lowered_csl"],
+            "csl": manifest["csl"],
+            "elf": manifest["elf"],
+            "lowering": manifest["lowering"],
+            "cslc": manifest["cslc"],
+            "spada_source": manifest.get("spada_source"),
+            "sdk": manifest["sdk"],
+            "loader_sha256": _file_sha256(run_dir / "runner.py"),
+        },
         "errors": [],
         "artifacts": {},
     }
@@ -372,30 +389,32 @@ def simulate(directory: Path, shape: tuple[int, int, int], *, case: str = "fast"
     if result["status"] != "ok" and host:
         result["errors"].append(host)
     if result["status"] == "ok":
-        actual_path = run_dir / "C_bits.npy"
-        if not actual_path.exists():
-            result["status"] = "missing_output"
-        else:
+        outputs_sha256: dict[str, str] = {}
+        combined = hashlib.sha256()
+        for f in resolved.downloads:
+            actual_path = run_dir / f"out_{f.name}.npy"
+            if not actual_path.exists():
+                result["status"] = "missing_output"
+                break
             actual_bits = np.load(actual_path)
-            if actual_bits.dtype != np.uint32 or actual_bits.shape != (P * mt, P * nt):
+            if actual_bits.dtype != np.uint32 or actual_bits.shape != (resolved.height, resolved.width, f.length):
                 result["status"] = "invalid_output"
-            else:
-                actual = actual_bits.view(np.float32)
-                evidence = compare(actual, want)
-                result["compare"] = evidence
-                result["output_sha256"] = _sha256(actual.tobytes())
-                _write_json(run_dir / "compare.json", evidence)
-                if not evidence.get("ok"):
-                    result["status"] = "mismatch"
+                break
+            raw_bytes = np.ascontiguousarray(actual_bits, dtype=np.uint32).tobytes()
+            outputs_sha256[f.name] = _sha256(raw_bytes)
+            combined.update(f.name.encode() + b"\0" + raw_bytes)
+        if result["status"] == "ok":
+            result["outputs_sha256"] = outputs_sha256
+            result["output_sha256"] = combined.hexdigest()
     pe = result["pe_cycles"]
     starts = result["pe_timestamps"]["start"]
     stops = result["pe_timestamps"]["stop"]
     complete = (type(result["cycles"]) is int and result["cycles"] > 0
-                and all(len(xs) == P * P and all(type(n) is int and 0 <= n < 1 << 48 for n in xs)
+                and all(len(xs) == resolved.pe_count and all(type(n) is int and 0 <= n < 1 << 48 for n in xs)
                         for xs in (pe, starts, stops)))
     if result["status"] == "ok" and not complete:
         result["status"] = "missing_timing"
-    if pe:
+    if pe and len(pe) == len(result["pe_coords"]):
         result["pe_summary"] = {"min": min(pe), "max": max(pe), "mean": sum(pe) / len(pe),
                                 "spread": max(pe) - min(pe),
                                 "slowest": result["pe_coords"][pe.index(max(pe))]}
@@ -407,129 +426,41 @@ def simulate(directory: Path, shape: tuple[int, int, int], *, case: str = "fast"
     return result
 
 
-def validate_csl(sources: dict[str, str], kernel: str, shape: tuple[int, int, int]) -> tuple[int, int]:
-    """Check the generated CSL against the fixed loader's interface; return the rectangle."""
-    mt, kt, nt = shape
+def validate_csl(sources: dict[str, str], kernel: str, abi: GridABI) -> tuple[int, int]:
+    """Check the generated CSL against the loader's ABI; return the rectangle."""
+    if isinstance(abi, CompiledJob):
+        abi = abi.abi
+    if not isinstance(abi, GridABI):
+        raise ValueError(f"abi must be a GridABI, got {type(abi).__name__}")
     layout = sources.get("layout.csl")
     if layout is None:
         raise ValueError("backend produced no layout.csl")
     rectangle = re.findall(r"@set_rectangle\(\s*(\d+)\s*,\s*(\d+)\s*\)", layout)
-    if len(rectangle) != 1 or tuple(map(int, rectangle[0])) != GRID:
-        raise ValueError(f"kernel rectangle must be exactly {GRID[0]}x{GRID[1]} PEs, got {rectangle}")
-    if kernel in FIXED_SYMBOLS:
+    if len(rectangle) != 1 or tuple(map(int, rectangle[0])) != abi.grid:
+        raise ValueError(f"kernel rectangle must be exactly {abi.width}x{abi.height} PEs, got {rectangle}")
+    if kernel in abi.fixed_symbols:
         raise ValueError(f"kernel name {kernel!r} collides with a loader symbol")
     exports = _exports(layout)
-    required = {"a": "[*]f32,true", "b": "[*]f32,true", "c": "[*]f32,true",
-                "__benchmark_start": "[*]u16,true", "__benchmark_stop": "[*]u16,true", kernel: "fn()void"}
+    required = {f.name: f"[*]{f.scalar},true" for f in abi.fields}
+    required["__benchmark_start"] = "[*]u16,true"
+    required["__benchmark_stop"] = "[*]u16,true"
+    required[kernel] = "fn()void"
     for name, kind in required.items():
         if exports.get(name) != [kind]:
             raise ValueError(f"layout must export {name} exactly once as {kind}, found {exports.get(name)}")
     tiles = set(re.findall(r'@set_tile_code\([^"]*"([^"]+)"', layout))
     if not tiles or not tiles <= sources.keys():
         raise ValueError(f"layout references missing PE code: {sorted(tiles - sources.keys())}")
-    sizes = {"a": (mt * kt, "f32"), "b": (kt * nt, "f32"), "c": (mt * nt, "f32"),
-             "__benchmark_start": (3, "u16"), "__benchmark_stop": (3, "u16")}
+    sizes = {f.name: (f.length, f.scalar) for f in abi.fields}
+    sizes["__benchmark_start"] = (3, "u16")
+    sizes["__benchmark_stop"] = (3, "u16")
     for tile in sorted(tiles):
         for name, (size, scalar) in sizes.items():
-            found = re.findall(rf"(?<![\w.])var\s+{name}\s*:\s*\[(\d+)\]{scalar}\b", sources[tile])
+            found = re.findall(rf"(?<![\w.])var\s+{re.escape(name)}\s*:\s*\[(\d+)\]{re.escape(scalar)}\b",
+                               sources[tile])
             if found != [str(size)]:
                 raise ValueError(f"{tile} must declare {name}: [{size}]{scalar} once, found {found}")
-    return GRID
-
-
-# Fixed target output ABI, applied to every build (candidates and references).
-# Measured on the SDK 2.10.1 WSE-3 simulator: f32 `+`/`*` propagate an input
-# NaN's sign and payload (A = 0xffc00001 gave C = 0xffc00001), while the job's
-# reference arithmetic always yields 0x7fc00000. This trusted, unverified
-# backend step rewrites every NaN in each PE's `c` to 0x7fc00000 from its raw
-# bits. Finite values, infinities and signed zeros are never written. It runs
-# inside the stop task, after the backend's last statement on that PE, inside
-# the timed window and before the memcpy command stream is unblocked, so the
-# host cannot read `c` earlier. A float `!=` test is deliberately not used: on
-# this target `x != x` is false for NaN.
-OUTPUT_ABI_VERSION = 1
-OUTPUT_ABI_PREFIX = "__target_abi"
-STOP_MARK = "timestamp.get_timestamp(&__benchmark_stop);"
-STOP_TAIL = ("timestamp.disable_tsc();", "sys_mod.unblock_cmd_stream();")
-OUTPUT_ABI_TEMPLATE = (
-    "{indent}// Target output ABI v{version} (agentic.target, unverified backend): canonical NaN in c.\n"
-    "{indent}for (@range(u16, {cells})) |{prefix}_i| {{\n"
-    "{indent}    if ((@bitcast(u32, c[{prefix}_i]) & 0x7fffffff) > 0x7f800000) {{\n"
-    "{indent}        c[{prefix}_i] = @bitcast(f32, @as(u32, 0x7fc00000));\n"
-    "{indent}    }}\n"
-    "{indent}}}\n")
-
-
-def adapt_output_abi(sources: dict[str, str], shape: tuple[int, int, int]) -> tuple[dict[str, str], dict]:
-    """Insert the output NaN canonicalization into every PE file; fail closed on unknown anchors.
-
-    Returns the adapted sources and the manifest record. Requires per PE file:
-    exactly one stop mark, inside a top-level ``task``/``fn`` (or a recycled
-    local-task dispatch branch) with no asynchronous operation in that branch,
-    directly followed (ignoring comments) by ``disable_tsc``, the only
-    ``unblock_cmd_stream`` of the file, and a closing brace, and no identifier
-    with the adapter prefix.
-    """
-    mt, _, nt = shape
-    cells = mt * nt
-    if cells > 0xFFFF:
-        raise ValueError(f"output ABI loop index u16 cannot cover {cells} cells per PE")
-    adapted, tiles = dict(sources), []
-    for name, text in sorted(sources.items()):
-        if name == "layout.csl":
-            if OUTPUT_ABI_PREFIX in text:
-                raise ValueError(f"layout.csl already uses the reserved prefix {OUTPUT_ABI_PREFIX}")
-            continue
-        if OUTPUT_ABI_PREFIX in text:
-            raise ValueError(f"{name} already uses the reserved prefix {OUTPUT_ABI_PREFIX}")
-        lines = text.split("\n")
-        marks = [i for i, line in enumerate(lines) if line.strip() == STOP_MARK]
-        if len(marks) != 1 or text.count(STOP_MARK) != 1 or text.count("unblock_cmd_stream") != 1:
-            raise ValueError(f"{name}: output ABI needs exactly one stop mark and one unblock_cmd_stream")
-        mark = marks[0]
-        tail = [line.strip() for line in lines[mark + 1:]
-                if line.strip() and not line.lstrip().startswith("//")][:3]
-        if tail != [*STOP_TAIL, "}"]:
-            raise ValueError(f"{name}: stop mark is not followed by disable_tsc, unblock_cmd_stream and '}}'")
-        start = max((i for i in range(mark) if lines[i][:1] not in ("", " ", "\t", "}")
-                     and not lines[i].startswith("//")), default=None)
-        if start is None or not re.match(r"(task|fn) \w+\(\) void \{$", lines[start]):
-            raise ValueError(f"{name}: stop mark is not inside a top-level task or function")
-        indent = lines[mark][:len(lines[mark]) - len(lines[mark].lstrip())]
-        branch = max((i for i in range(start, mark)
-                      if lines[i].strip() and not lines[i].lstrip().startswith("//")
-                      and len(lines[i]) - len(lines[i].lstrip()) < len(indent)), default=start)
-        if branch != start:
-            # Recycled local task slots wrap each logical task in an exclusive top-level if/else if.
-            if not (lines[start].startswith("task ")
-                    and re.match(r"    (?:if|else if) \([^{]+\) \{$", lines[branch])):
-                raise ValueError(f"{name}: stop mark is inside an unsupported nested block")
-            outer = [line for line in lines[start + 1:branch]
-                     if line.strip() and not line.lstrip().startswith("//")
-                     and len(line) - len(line.lstrip()) <= 4]
-            if any(not re.match(r"    (?:(?:if|else if) \([^{]+\) \{|\})$", line) for line in outer):
-                raise ValueError(f"{name}: stop mark is inside a non-dispatch nested block")
-        if any(".async = true" in line for line in lines[branch:mark]):
-            raise ValueError(f"{name}: stop task has asynchronous operations that may still write c")
-        block = OUTPUT_ABI_TEMPLATE.format(indent=indent, version=OUTPUT_ABI_VERSION,
-                                           cells=cells, prefix=OUTPUT_ABI_PREFIX)
-        adapted[name] = "\n".join(lines[:mark]) + "\n" + block + "\n".join(lines[mark:])
-        tiles.append(name)
-    if not tiles:
-        raise ValueError("no PE code to adapt")
-    record = {
-        "name": "canonical-nan-output",
-        "version": OUTPUT_ABI_VERSION,
-        "sha256": _sha256(OUTPUT_ABI_TEMPLATE.encode()),
-        "canonical_nan": "0x7fc00000",
-        "scope": f"every element of c ({cells} f32 per PE) on all {P * P} PEs; "
-                 "only NaN bit patterns are rewritten",
-        "anchor": "stop task, before __benchmark_stop; inside the timed window, before unblock_cmd_stream",
-        "cost": f"one {cells}-iteration scalar loop per PE (charged to pe_cycles and cycles)",
-        "verified": False,
-        "tiles": tiles,
-    }
-    return adapted, record
+    return abi.grid
 
 
 def _exports(layout: str) -> dict[str, list[str]]:
@@ -538,13 +469,6 @@ def _exports(layout: str) -> dict[str, list[str]]:
     for name, rest in re.findall(r'@export_name\(\s*"([^"]+)"\s*,(.*?)\)\s*;', layout):
         found.setdefault(name, []).append(re.sub(r"\s+", "", rest))
     return found
-
-
-def _shape(shape) -> tuple[int, int, int]:
-    if (not isinstance(shape, (tuple, list)) or len(shape) != 3
-            or any(type(n) is not int or n < 1 for n in shape)):
-        raise TargetError("input", f"shape must be three positive ints (mt, kt, nt), got {shape!r}")
-    return tuple(shape)
 
 
 def _positive(name: str, value, default: float) -> float:
@@ -593,10 +517,10 @@ def _private_tmp(path: Path) -> Path:
     return path
 
 
-def _new_run_dir(directory: Path, case: str, debug: str | None, extra: bool = False) -> Path:
+def _new_run_dir(directory: Path, debug: str | None, extra: bool = False) -> Path:
     runs = directory / "runs"
     runs.mkdir(exist_ok=True)
-    suffix = case.replace(":", "_") + ("-trace" if debug else "") + ("-extra" if extra else "")
+    suffix = "run" + ("-trace" if debug else "") + ("-extra" if extra else "")
     index = len(list(runs.iterdir()))
     while True:
         path = runs / f"{index:03d}-{suffix}"

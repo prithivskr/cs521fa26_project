@@ -1,22 +1,9 @@
-"""Compiler-owned Rocq driver. No proposal source or proof object enters this build.
+"""Rocq refinement gate. The controller owns the theorem, not its proof.
 
-``prepare`` builds one immutable, fully checked model per experiment.
-``certify`` reconstructs a submitted ``Spada.export`` value as a closed
-constructor term (``ir.reify``), states the fixed refinement theorem
-``Matmul.valid``, runs the fixed automation ``Matmul.certify``, independently
-checks the proof object and its assumptions, and re-exports the proved term
-through extraction. Only that re-exported value leaves this module.
-
-When the proof fails, ``Matmul.diagnose`` names the first failed gate. A
-symbolic output mismatch is not a counterexample by itself, so the candidate
-is then executed concretely (``Matmul.execute``, genuine f32 reference
-arithmetic) on fresh inputs with several private-scratch fills, and compared
-with the job oracle. Only a disagreement is reported as a refutation.
-
-Every Rocq/OCaml step runs in a fresh directory, in its own session, with an
-allow-listed environment and wall-clock, memory, file-size and process limits.
-Failure feedback is derived from verdict strings, never from raw logs, so a
-failed query cannot disclose the model's internals.
+Agent tactics run against the real specification and the semantics only.
+Reference kernels and legacy, proofless offline inputs use a separate library
+which is never copied to search arms. Both paths recheck the proof object,
+audit assumptions and extract the very same closed, reconstructed kernel.
 """
 
 import hashlib
@@ -28,12 +15,14 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 
-from .ir import PRELUDE, IRError, reify, validate
+from .ir import IRError, reify, validate
+from .job import CompiledJob, ProofSpec
+from .tactics import MAX_PROOF, render
 
 ROOT = Path(__file__).resolve().parents[1]
 VERIF = ROOT.parent / 'verif'
-Shape = tuple[int, int, int]
 
 # Frozen per-step limits, identical for search, controls and final validation.
 PROOF_SECONDS = 600
@@ -42,10 +31,9 @@ PROOF_MEMORY = 8 << 30
 LOG_BYTES = 64 << 20
 STACK_BYTES = 1 << 30
 
-# Build order of the trusted model (Matmul.v's transitive dependencies).
+# Build order of the trusted base model.
 MODEL = ('SpadaIR', 'SpadaSemantics', 'SpadaArithmetic', 'ReduceSpec', 'SpadaDataflow',
          'ChainReduce', 'ChainReduceVariant', 'SpadaRaces', 'SpadaDeadlock')
-EXPECTED_OBJECTS = frozenset(f'{stem}.vo' for stem in (*MODEL, 'Matmul'))
 ENVIRONMENT = ('PATH', 'LD_LIBRARY_PATH', 'ROCQPATH', 'COQPATH', 'OCAMLPATH', 'CAML_LD_LIBRARY_PATH',
                'ROCQLIB', 'ROCQCORELIB', 'COQLIB', 'COQCORELIB', 'OCAMLLIB', 'OCAMLFIND_CONF',
                'LANG', 'LOCALE_ARCHIVE', 'TZDIR')
@@ -56,10 +44,6 @@ RESOURCE_STATUSES = frozenset({
 RESOURCE_LOG = re.compile(
     rb'(?i)(out of memory|stack overflow|cannot allocate memory|virtual memory exhausted|file too large)'
 )
-
-# Concrete refutation attempts after a symbolic mismatch: (case, private fill bits).
-# The named case stresses double rounding; seeded cases are drawn fresh per check.
-WITNESS_FILLS = (0x3F800000, 0x80000000, 0x7FC00000, 0x00000001)
 
 
 def canonical(value) -> str:
@@ -82,8 +66,8 @@ class Unproved(ValueError):
     """The candidate is not accepted.
 
     ``gate`` names the first failed check; ``refuted`` is true only when a
-    concrete execution contradicts the specification (``gate == 'witness'``)
-    or the structure is invalid, never for an incomplete proof search.
+    structural violation is established, never for an incomplete proof or a
+    floating-point disagreement with a particular evaluation order.
     ``detail`` is a JSON-safe dict that may be shown to the agent.
     """
 
@@ -154,36 +138,86 @@ def _tail(log: Path, limit: int = 1400) -> str:
         return source.read().decode(errors='replace')
 
 
-def prepare(directory: Path) -> Path:
+def _spec(spec: ProofSpec | CompiledJob) -> ProofSpec:
+    if isinstance(spec, CompiledJob):
+        return spec.proof
+    if isinstance(spec, ProofSpec):
+        return spec
+    raise TypeError(f'expected ProofSpec or CompiledJob, got {type(spec).__name__}')
+
+
+def prepare(directory: Path, spec: ProofSpec | CompiledJob) -> Path:
     """Build one immutable model per experiment and a separate public API tree."""
+    pspec = _spec(spec)
     directory = Path(directory).resolve()
     lib = directory / 'model'
     lib.mkdir(parents=True)
-    for stem in MODEL:
-        shutil.copyfile(VERIF / f'{stem}.v', lib / f'{stem}.v')
+    for source in VERIF.glob('*.v'):
+        shutil.copyfile(source, lib / source.name)
     shutil.copyfile(VERIF / 'Full.mk', lib / 'Full.mk')
-    shutil.copyfile(ROOT / 'Matmul.v', lib / 'Matmul.v')
-    try:
-        _run(lib, 'dependencies', 'make', '-j4', '-f', 'Full.mk', *(f'{stem}.vo' for stem in MODEL),
-             timeout=PREPARE_SECONDS)
-        _run(lib, 'contract', 'rocq', 'compile', '-q', '-Q', '.', 'SpatialCSL', 'Matmul.v',
-             timeout=PREPARE_SECONDS)
-        # Checks Matmul.vo and, recursively, every library it depends on.
-        _run(lib, 'audit', 'rocq', 'check', '-silent', '-Q', '.', 'SpatialCSL', 'SpatialCSL.Matmul',
-             timeout=PREPARE_SECONDS)
-        version = _run(lib, 'version', 'rocq', '--version').read_text().strip()
-    except Unproved as exc:
-        log = max(lib.glob('*.log'), key=lambda p: p.stat().st_mtime)
-        raise RuntimeError(f'model build failed ({exc}):\n{_tail(log)}') from None
+    for source in pspec.model_sources():
+        shutil.copyfile(source, lib / source.name)
+    offline: Path | None = None
+    if pspec.offline is not None:
+        offline = directory / 'automation'
+        offline.mkdir()
+        shutil.copyfile(pspec.offline.source, offline / pspec.offline.source.name)
+    with tempfile.TemporaryDirectory(prefix='basis.', dir=directory) as basis_tmp:
+        basis_dir = Path(basis_tmp)
+        try:
+            _run(lib, 'dependencies', 'make', '-j4', '-f', 'Full.mk', *(f'{stem}.vo' for stem in MODEL),
+                 timeout=PREPARE_SECONDS)
+            for source in pspec.model_sources():
+                _run(lib, f'contract_{source.stem}', 'rocq', 'compile', '-q', '-Q', '.', 'SpatialCSL',
+                     source.name, timeout=PREPARE_SECONDS)
+            if pspec.offline is not None:
+                assert offline is not None
+                paths = ('-Q', lib, 'SpatialCSL', '-Q', '.', 'Offline')
+                _run(offline, 'checker', 'rocq', 'compile', '-q', *paths, pspec.offline.source.name,
+                     timeout=PREPARE_SECONDS)
+                # Recursively checks the specification and all its dependencies too.
+                _run(offline, 'audit', 'rocq', 'check', '-silent', *paths, f'Offline.{pspec.offline.name}',
+                     timeout=PREPARE_SECONDS)
+                checker_name = pspec.offline.name
+                checker_sha256 = _sha256(offline / f'{pspec.offline.name}.vo')
+            else:
+                _run(lib, 'audit', 'rocq', 'check', '-silent', '-Q', '.', 'SpatialCSL',
+                     f'SpatialCSL.{pspec.spec_module}', timeout=PREPARE_SECONDS)
+                checker_name = None
+                checker_sha256 = None
+            # Stdlib R is classical. Derive its trust basis from the pinned library,
+            # rather than accepting arbitrary axioms or depending on versioned names.
+            # Field inverse, order decision and completeness cover every axiom R uses.
+            (basis_dir / 'Basis.v').write_text(
+                pspec.header +
+                'Definition basis := (Rplus_comm, Rmult_assoc, Rmult_plus_distr_l, Rinv_l,\n'
+                '  total_order_T, Rle_dec, completeness).\n'
+                'Set Printing Width 1000000.\nPrint Assumptions basis.\n')
+            basis = _run(basis_dir, 'basis', 'rocq', 'compile', '-q', '-Q', lib, 'SpatialCSL', 'Basis.v')
+            allowed = _assumptions(basis)
+            version = _run(lib, 'version', 'rocq', '--version').read_text().strip()
+        except Unproved as exc:
+            log_dirs = [lib, basis_dir] + ([offline] if offline is not None else [])
+            logs = [p for d in log_dirs for p in d.glob('*.log')]
+            tail = _tail(max(logs, key=lambda p: p.stat().st_mtime)) if logs else ''
+            raise RuntimeError(f'model build failed ({exc}):\n{tail}') from None
     api = directory / 'api'
     api.mkdir()
     for name in ('SpadaIR.v', 'SpadaIR.vo'):
         shutil.copyfile(lib / name, api / name)
-    for path in [*lib.iterdir(), *api.iterdir()]:
+    lock_paths = [*lib.iterdir(), *api.iterdir()]
+    if offline is not None:
+        lock_paths.extend(offline.iterdir())
+    for path in lock_paths:
         if path.is_file():
             path.chmod(0o444)
     save(directory / 'model.json', {
         'rocq': version,
+        'spec_module': pspec.spec_module,
+        'extra_model_modules': list(pspec.extra_model_modules),
+        'real_assumptions': sorted(allowed),
+        'checker_name': checker_name,
+        'checker_sha256': checker_sha256,
         'sources': {p.name: _sha256(p) for p in sorted(lib.glob('*.v'))},
         'objects': {p.name: _sha256(p) for p in sorted(lib.glob('*.vo'))},
         'uv_lock': _sha256(ROOT / 'uv.lock'),
@@ -196,14 +230,15 @@ def limits() -> dict:
     return {'seconds': PROOF_SECONDS, 'memory_bytes': PROOF_MEMORY, 'log_bytes': LOG_BYTES}
 
 
-def _model(lib: Path) -> str:
+def _model(lib: Path, pspec: ProofSpec) -> str:
     """Hash of the prepared model; refuses a model whose objects changed since prepare()."""
+    expected = pspec.expected_objects(MODEL)
     manifest = lib.parent / 'model.json'
     recorded = json.loads(manifest.read_bytes()).get('objects')
-    if not isinstance(recorded, dict) or set(recorded) != EXPECTED_OBJECTS:
+    if not isinstance(recorded, dict) or set(recorded) != expected:
         raise RuntimeError('model manifest has an unexpected object set')
     present = {p.name for p in lib.glob('*.vo')}
-    if present != EXPECTED_OBJECTS:
+    if present != expected:
         raise RuntimeError('model directory has unexpected .vo files')
     for name, value in recorded.items():
         obj = lib / name
@@ -212,19 +247,46 @@ def _model(lib: Path) -> str:
     return _sha256(manifest)
 
 
-HEADER = (f'{PRELUDE}\nFrom Stdlib Require Import ZArith List.\n'
-          'From SpatialCSL Require Import SpadaIR SpadaDataflow Matmul.\nImport ListNotations.\n')
+def _offline_flags(lib: Path) -> tuple:
+    return '-Q', lib.parent / 'automation', 'Offline'
+
+
+AXIOM_LINE = re.compile(r"([A-Za-z_][\w.']*) : \S")
+
+
+def _assumptions(log: Path) -> set[str]:
+    """Axiom names from the last ``Print Assumptions``; anything else is refused.
+
+    Every line after ``Axioms:`` must be one ``name : type`` entry, so other
+    sections (opaque or unsafe-flag constants) cannot pass unnoticed.
+    """
+    text = log.read_text(errors='replace').strip()
+    if text.endswith('Closed under the global context'):
+        return set()
+    _, marker, body = text.rpartition('Axioms:\n')
+    lines = [line for line in body.splitlines() if line.strip()]
+    matches = [AXIOM_LINE.match(line) for line in lines]
+    if not marker or not lines or not all(matches):
+        raise Unproved('assumptions', 'unrecognized Print Assumptions result')
+    return {match[1] for match in matches}
 
 
 def _schedule(order) -> str:
     return '[' + ';'.join(f'({x}%Z,{y}%Z)' for x, y in order) + ']'
 
 
-def _instance(ir: dict, order, shape: Shape) -> tuple[str, str]:
-    mt, kt, nt = shape
-    definitions = (f'Definition candidate : SpatialCSL.SpadaIR.Spada.kernel := {reify(ir)}.\n'
-                   f'Definition schedule : list SpadaDataflow.pe := {_schedule(order)}.\n')
-    return definitions, f'{mt}%nat {kt}%nat {nt}%nat candidate schedule'
+def _definitions(ir: dict, order) -> str:
+    return (f'Definition candidate : SpatialCSL.SpadaIR.Spada.kernel := {reify(ir)}.\n'
+            f'Definition schedule : list SpadaDataflow.pe := {_schedule(order)}.\n')
+
+
+def proof_goal(spec: ProofSpec | CompiledJob) -> str:
+    return _spec(spec).goal_expr
+
+
+def proof_context(ir: dict, order, spec: ProofSpec | CompiledJob) -> str:
+    pspec = _spec(spec)
+    return pspec.header + _definitions(ir, order) + f'Theorem accepted : {pspec.goal_expr}.\nProof.\n'
 
 
 VERDICT = re.compile(r'=\s*"((?:[^"]|"")*)"(?:%string)?\s*:\s*(?:[\w.]+\.)?string\b')
@@ -233,12 +295,14 @@ GATES = (('accepted', 'accepted'), ('shape:', 'shape'), ('race', 'race'), ('extr
          ('incomplete:', 'incomplete'), ('undrained:', 'undrained'), ('mismatch:', 'mismatch'))
 
 
-def _diagnose(lib: Path, directory: Path, definitions: str, arguments: str) -> tuple[str, str]:
+def _diagnose(lib: Path, directory: Path, definitions: str, pspec: ProofSpec) -> tuple[str, str]:
+    if pspec.offline is None:
+        raise RuntimeError('offline diagnosis requested for a spec without an offline checker')
     (directory / 'Diagnose.v').write_text(
-        HEADER + definitions +
-        f'Eval vm_compute in Matmul.report (Matmul.diagnose {arguments}).\n')
+        pspec.header + pspec.offline.header_extra + definitions +
+        f'Eval vm_compute in {pspec.offline.diagnose_expr}.\n')
     log = _run(directory, 'diagnose', 'rocq', 'compile', '-q', '-Q', lib, 'SpatialCSL',
-               '-Q', '.', 'Audit', 'Diagnose.v')
+               *_offline_flags(lib), '-Q', '.', 'Audit', 'Diagnose.v')
     found = VERDICT.search(log.read_text(errors='replace'))
     if not found:
         raise Unproved('tool', 'diagnosis produced no verdict')
@@ -249,79 +313,9 @@ def _diagnose(lib: Path, directory: Path, definitions: str, arguments: str) -> t
     raise Unproved('tool', 'diagnosis produced an unknown verdict')
 
 
-EXECUTE = re.compile(r'=\s*(None|Some\s*\[([^\]]*)\])\s*:\s*(?:[\w.]+\.)?option\b', re.S)
-Z_ITEM = re.compile(r'^\s*\(?(-?\d+)\)?(?:%Z)?\s*$')
-
-
-def _bits(matrix) -> str:
-    return '[' + ';'.join(f'{int(v)}%Z' for v in matrix.view('uint32').ravel()) + ']'
-
-
-def execute(lib: Path, directory: Path, ir: dict, shape: Shape, runs: list[tuple[str, int]],
-            order=None) -> list:
-    """Concretely run the candidate with genuine f32 arithmetic in the trusted model.
-
-    ``runs`` lists ``(oracle case, private fill bits)``. Returns, per run, the
-    global row-major C as a ``uint32`` array, or None when execution failed.
-    """
-    import numpy as np
-    from .oracle import inputs
-    order = validate(ir, shape) if order is None else order
-    definitions, arguments = _instance(ir, order, shape)
-    mt, kt, nt = shape
-    lines = []
-    for case, fill in runs:
-        a, b = inputs(shape, case)
-        lines.append(f'Eval vm_compute in Matmul.execute {mt}%nat {kt}%nat {nt}%nat candidate schedule '
-                     f'{_bits(a)} {_bits(b)} {fill}%Z.\n')
-    directory.mkdir(parents=True, exist_ok=True)
-    (directory / 'Execute.v').write_text(
-        HEADER + 'Set Printing Width 1000000.\n' + definitions + ''.join(lines))
-    log = _run(directory, 'execute', 'rocq', 'compile', '-q', '-Q', lib, 'SpatialCSL',
-               '-Q', '.', 'Audit', 'Execute.v')
-    found = EXECUTE.findall(log.read_text(errors='replace'))
-    if len(found) != len(runs):
-        raise Unproved('tool', 'concrete execution printed an unexpected result')
-    results = []
-    for whole, cells in found:
-        if whole == 'None':
-            results.append(None)
-            continue
-        parts = [part for part in cells.split(';')] if cells.strip() else []
-        values = []
-        for part in parts:
-            match = Z_ITEM.match(part)
-            if not match:
-                raise Unproved('tool', 'concrete execution returned a malformed result')
-            values.append(int(match.group(1)))
-        if len(values) != 4 * mt * nt or any(v < 0 or v >= 1 << 32 for v in values):
-            raise Unproved('tool', 'concrete execution returned a malformed result')
-        results.append(np.array(values, dtype=np.uint32).reshape(2 * mt, 2 * nt))
-    return results
-
-
-def witness(lib: Path, directory: Path, ir: dict, shape: Shape, order) -> dict | None:
-    """Search for a concrete input and scratch fill on which the candidate is wrong."""
-    import numpy as np
-    from .oracle import compare, expected, fresh_case, inputs
-    cases = ['cancel', fresh_case('random'), fresh_case('bits'), 'special']
-    runs = list(zip(cases, WITNESS_FILLS))
-    observed = execute(lib, directory, ir, shape, runs, order)
-    for (case, fill), actual in zip(runs, observed):
-        a, b = inputs(shape, case)
-        report = {'case': case, 'private_fill': f'{fill:#010x}'}
-        if actual is None:
-            return {**report, 'kind': 'execution_failed'}
-        verdict = compare(actual.view(np.float32), expected(a, b))
-        if not verdict['ok']:
-            return {**report, 'kind': 'output_mismatch', 'mismatches': verdict['mismatches'],
-                    'errors': verdict['errors'][:3]}
-    return None
-
-
 ADVICE = {
-    'shape': 'the kernel does not match the fixed 2x2 placement or the a/b/c interface',
-    'schedule': 'the derived schedule leaves the 2x2 grid',
+    'shape': 'the kernel does not match the job placement grid or external memory ABI',
+    'schedule': 'the derived schedule leaves the job placement grid',
     'race': 'two accesses to the same location are not ordered',
     'extraction': 'the communication events could not be extracted for the deadlock check',
     'deadlock': 'some execution order can block forever (e.g. crossed sends/receives at capacity one)',
@@ -331,35 +325,61 @@ ADVICE = {
 }
 
 
-def certify(lib: Path, directory: Path, ir: dict, shape: Shape) -> dict:
+def certify(lib: Path, directory: Path, ir: dict, job: CompiledJob, *, proof: str | None = None) -> dict:
     """Reconstruct, prove, independently check, and export only the proven term.
 
     Raises ``Unproved`` with a gate; returns the re-exported checked IR.
     """
+    pspec = job.proof
     lib = Path(lib).resolve()
     directory = Path(directory).resolve()
-    model = _model(lib)
+    model = _model(lib, pspec)
     try:
-        order = validate(ir, shape)
+        order = validate(ir, job.abi)
     except IRError as exc:
         refuted = exc.kind not in ('unsupported', 'stuck', 'resource', 'deadlock')
         raise Unproved(f'ir:{exc.kind}', str(exc), refuted=refuted) from None
+    if proof is None and pspec.offline is None:
+        raise Unproved('proof', f'job {job.name!r} has no offline checker; an explicit proof is required')
     directory.mkdir(parents=True)
-    definitions, arguments = _instance(ir, order, shape)
-    source = (HEADER + definitions +
-              f'Theorem accepted : Matmul.valid {arguments}.\nProof. Matmul.certify. Qed.\n'
-              'Print Assumptions accepted.\n')
-    (directory / 'Accepted.v').write_text(source)
+    manifest = json.loads((lib.parent / 'model.json').read_bytes())
     flags = ('-Q', lib, 'SpatialCSL', '-Q', '.', 'Audit')
+    definitions = ''
+    if proof is None:
+        assert pspec.offline is not None
+        checker = lib.parent / 'automation' / f'{pspec.offline.name}.vo'
+        if not checker.is_file() or _sha256(checker) != manifest['checker_sha256']:
+            raise RuntimeError('offline checker changed after it was checked')
+        flags += _offline_flags(lib)
+        definitions = _definitions(ir, order)
+        source = (pspec.header + pspec.offline.header_extra + definitions +
+                  f'Theorem accepted : {pspec.goal_expr}.\nProof. {pspec.offline.certify_tactic} Qed.\n')
+    else:
+        try:
+            tactics = render(proof, forbidden=pspec.forbidden_tactics)
+        except ValueError as exc:
+            raise Unproved('proof', str(exc)) from None
+        source = proof_context(ir, order, pspec) + tactics + '\nQed.\n'
+    (directory / 'Accepted.v').write_text(source)
     try:
-        proof = _run(directory, 'proof', 'rocq', 'compile', '-q', *flags, 'Accepted.v')
+        _run(directory, 'proof', 'rocq', 'compile', '-q', *flags, 'Accepted.v')
     except Unproved as exc:
-        if exc.gate != 'tool':
+        if exc.gate != 'tool' or not (directory / 'proof.log').is_file():
             raise
-        _refute(lib, directory, ir, shape, order, definitions, arguments)
-    lines = [line.strip() for line in proof.read_text(errors='replace').splitlines()]
-    if 'Closed under the global context' not in lines or any(line.startswith('Axioms:') for line in lines):
-        raise Unproved('assumptions', 'the accepted theorem depends on an assumption')
+        if proof is None:
+            _refute(lib, directory, ir, job, order, definitions)
+        text = _tail(directory / 'proof.log', 2600)
+        text = re.sub(r'(?<!\w)/(?:[\w.+@-]+/)+[\w.+@-]*', '<path>', text)
+        raise Unproved('proof', 'Rocq did not close the refinement proof',
+                       detail={'rocq': text.strip()}) from None
+    # Never parse agent-controlled tactic output as an assumption audit.
+    (directory / 'Assumptions.v').write_text(
+        pspec.header + 'From Audit Require Accepted.\nSet Printing Width 1000000.\n'
+        'Print Assumptions Audit.Accepted.accepted.\n')
+    audit = _run(directory, 'assumptions', 'rocq', 'compile', '-q', *flags, 'Assumptions.v')
+    assumptions = _assumptions(audit)
+    if assumptions.difference(manifest['real_assumptions']):
+        raise Unproved('assumptions', 'the proof depends on assumptions outside Stdlib real arithmetic')
     # The model's whole dependency graph was checked in prepare() and its hashes rechecked above.
     _run(directory, 'kernel', 'rocq', 'check', '-silent', *flags, '-norec', 'Audit.Accepted')
     (directory / 'Extract.v').write_text(
@@ -385,16 +405,25 @@ def certify(lib: Path, directory: Path, ir: dict, shape: Shape) -> dict:
     if canonical(checked) != canonical(ir):
         raise Unproved('export', 'submitted IR and checked export disagree')
     save(directory / 'evidence.json', {
-        'theorem': 'Audit.Accepted.accepted', 'statement': f'Matmul.valid {arguments}',
-        'ir_sha256': digest(checked), 'model_sha256': model,
-        'vo_sha256': _sha256(directory / 'Accepted.vo'), 'tile': list(shape),
-        'schedule': [list(p) for p in order], 'limits': limits(),
+        'theorem': 'Audit.Accepted.accepted',
+        'statement': proof_goal(pspec),
+        'job': job.name,
+        'params': job.params,
+        'arithmetic': 'real',
+        'assumptions': sorted(assumptions),
+        'proof_sha256': hashlib.sha256(proof.encode()).hexdigest() if proof is not None else None,
+        'ir_sha256': digest(checked),
+        'model_sha256': model,
+        'vo_sha256': _sha256(directory / 'Accepted.vo'),
+        'abi': job.abi.to_dict(),
+        'schedule': [list(p) for p in order],
+        'limits': limits(),
     })
     return checked
 
 
-def _refute(lib, directory, ir, shape, order, definitions, arguments):
-    gate, text = _diagnose(lib, directory, definitions, arguments)
+def _refute(lib: Path, directory: Path, ir: dict, job: CompiledJob, order, definitions: str):
+    gate, text = _diagnose(lib, directory, definitions, job.proof)
     detail = {'verdict': text}
     if gate == 'accepted':
         raise Unproved('proof', 'the automation failed although the checks pass', detail=detail)
@@ -402,17 +431,17 @@ def _refute(lib, directory, ir, shape, order, definitions, arguments):
         # Only an interface violation is a definite error; a failed race,
         # deadlock or completion check may also be checker incompleteness.
         raise Unproved(gate, f'{text} ({ADVICE[gate]})', refuted=gate == 'shape', detail=detail)
-    try:
-        found = witness(lib, directory / 'witness', ir, shape, order)
-    except Unproved as exc:
-        raise Unproved(
-            'unclosed',
-            f'{text}; output expression not proved equal to the ordered '
-            f'Times-then-Plus recurrence, and concrete witness search did not complete ({exc.gate})',
-            detail={**detail, 'witness_error': {'gate': exc.gate, 'message': exc.message}}) from None
-    if found is not None:
-        raise Unproved('witness', f'{text}; concrete counterexample on {found["case"]}',
-                       refuted=True, detail={**detail, 'witness': found})
-    raise Unproved('unclosed', f'{text}; output expression not proved equal to the ordered '
-                   'Times-then-Plus recurrence, and no concrete counterexample was found',
+    diag_fn = job.benchmark.mismatch_diagnostic_fn if job.benchmark is not None else None
+    if diag_fn is not None:
+        try:
+            extra = diag_fn(lib, directory / 'diagnostic', ir, order)
+        except Unproved as exc:
+            detail['diagnostic_error'] = {'gate': exc.gate, 'message': exc.message}
+            raise Unproved(
+                'unclosed',
+                f'{text}; real equality unproved, diagnostic did not complete ({exc.gate})',
+                detail=detail) from None
+        if isinstance(extra, dict):
+            detail.update(extra)
+    raise Unproved('unclosed', f'{text}; the offline checker could not establish real equality',
                    detail=detail)

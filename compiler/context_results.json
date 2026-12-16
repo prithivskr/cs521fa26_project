@@ -1,5 +1,10 @@
 {
  "schema": "spada-context-study/1",
+ "findings": [
+  "Fresh qualification: 3 of 9 arms at 16,000 tokens and 2 of 9 at 32,000. The other 13 arms produced no candidate.",
+  "The 16,000-token setting recorded 22 compactions. None occurred at 32,000. With three cold runs per strategy and setting, these counts do not establish an effect of compaction.",
+  "All five freshly qualified candidates lost to cached-split. The closest was r2-32 shared: 14,891 versus 13,813 median whole-job cycles. No speedup was observed."
+ ],
  "question": "How often did each cold 6,6,6 search yield a freshly qualified candidate at two context compaction thresholds?",
  "protocol": {
   "primary": "Number of arms with a frozen candidate re-proved and qualified on all nine simulator cases. Denominator includes failures.",
@@ -832,31 +837,193 @@
      }
     }
    ]
+  },
+  {
+   "cohort": "r3-32",
+   "context_tokens": 32000,
+   "started": "2026-12-16T18:14:24+00:00",
+   "finished": "2026-12-16T18:36:19+00:00",
+   "heads": [
+    "3365ad3af8a3ec05efeb8560ae3e20e73dac9ec6"
+   ],
+   "dirty_manifests": 0,
+   "source_map_sha256": [
+    "aee7765b5d56ab5dc3a1b1431e89a599c4c8c423c1a7a0eaae4837856d23144c"
+   ],
+   "plan_sha256": "e848417f1de56f40432ad5dbb500056381a6d228dfa5204186f5670a78a466b8",
+   "inputs_sha256": "7d47e1bbe242275472c2f9770d3b07f638fb214409643e10d286db69cac8182b",
+   "prompt_sha256": "8fe13fe7e3b408f467963c52c215013fdb4d068ba466a8f718550e6903c8c928",
+   "cases_sha256": "3702c26ff28b34bad068324ae7315bbc7746b3d6c20a602b54cc9c2cecce0091",
+   "totals": {
+    "arms": 3,
+    "tokens": 1331526,
+    "calls": 96,
+    "failed_calls": 0,
+    "unknown_usage_calls": 0,
+    "overrun_calls": 0,
+    "search_launches": 1,
+    "validation_runs": 98,
+    "compactions": 0,
+    "workspace_resource_messages": 16,
+    "submitted": 2,
+    "proved": 1,
+    "fresh_qualified": 1,
+    "outcomes": {
+     "incorrect": 1,
+     "measured": 1
+    },
+    "claims": {
+     "loss": 1,
+     "no_candidate": 2
+    }
+   },
+   "arms": [
+    {
+     "strategy": "serial",
+     "workers": 1,
+     "status": "complete",
+     "stop": "tokens",
+     "attempts": 1,
+     "tokens": 445028,
+     "calls": 23,
+     "search_launches": 1,
+     "validation_runs": 42,
+     "compactions": 0,
+     "submitted": 2,
+     "proved": 1,
+     "workspace_resource_messages": 1,
+     "outcomes": {
+      "incorrect": 1,
+      "measured": 1
+     },
+     "fresh_cases": 9,
+     "fresh_qualified": true,
+     "claim": "loss",
+     "elapsed_search_s": 833.045,
+     "invalid_calls": 2,
+     "fresh_status": {
+      "baseline-split": "qualified",
+      "cached-split": "qualified",
+      "candidate": "qualified"
+     },
+     "best_id": "w0.1",
+     "ir_hash": "c6403ef727aa1056f8dab09644489710fe4febd357eb3faaf50f0086b527f9dd",
+     "fresh_proved": true,
+     "fresh_samples": {
+      "baseline-split": [
+       14541,
+       14545,
+       14607,
+       14553,
+       14547
+      ],
+      "cached-split": [
+       13810,
+       13820,
+       13814,
+       13822,
+       13817
+      ],
+      "candidate": [
+       29268,
+       29257,
+       29262,
+       29262,
+       29263
+      ]
+     },
+     "median_cycles": {
+      "baseline-split": 14547,
+      "cached-split": 13817,
+      "candidate": 29262
+     },
+     "fastest_compatible": "cached-split",
+     "clear_win": false
+    },
+    {
+     "strategy": "independent",
+     "workers": 2,
+     "status": "complete",
+     "stop": "tokens",
+     "attempts": 1,
+     "tokens": 441475,
+     "calls": 38,
+     "search_launches": 0,
+     "validation_runs": 28,
+     "compactions": 0,
+     "submitted": 0,
+     "proved": 0,
+     "workspace_resource_messages": 1,
+     "outcomes": {},
+     "fresh_cases": 9,
+     "fresh_qualified": false,
+     "claim": "no_candidate",
+     "elapsed_search_s": 307.831,
+     "invalid_calls": 1,
+     "fresh_status": {
+      "baseline-split": "qualified",
+      "cached-split": "qualified"
+     },
+     "reference_medians": {
+      "baseline-split": 14547,
+      "cached-split": 13816
+     }
+    },
+    {
+     "strategy": "shared",
+     "workers": 2,
+     "status": "complete",
+     "stop": "tokens",
+     "attempts": 1,
+     "tokens": 445023,
+     "calls": 35,
+     "search_launches": 0,
+     "validation_runs": 28,
+     "compactions": 0,
+     "submitted": 0,
+     "proved": 0,
+     "workspace_resource_messages": 14,
+     "outcomes": {},
+     "fresh_cases": 9,
+     "fresh_qualified": false,
+     "claim": "no_candidate",
+     "elapsed_search_s": 523.529,
+     "invalid_calls": 2,
+     "fresh_status": {
+      "baseline-split": "qualified",
+      "cached-split": "qualified"
+     },
+     "reference_medians": {
+      "baseline-split": 14546,
+      "cached-split": 13815
+     }
+    }
+   ]
   }
  ],
  "totals": {
-  "arms": 15,
-  "tokens": 6583648,
-  "calls": 564,
+  "arms": 18,
+  "tokens": 7915174,
+  "calls": 660,
   "failed_calls": 0,
   "unknown_usage_calls": 0,
   "overrun_calls": 0,
-  "search_launches": 6,
-  "validation_runs": 476,
+  "search_launches": 7,
+  "validation_runs": 574,
   "compactions": 22,
-  "workspace_resource_messages": 82,
-  "submitted": 13,
-  "proved": 6,
-  "fresh_qualified": 4,
+  "workspace_resource_messages": 98,
+  "submitted": 15,
+  "proved": 7,
+  "fresh_qualified": 5,
   "outcomes": {
-   "incorrect": 7,
-   "measured": 6
+   "incorrect": 8,
+   "measured": 7
   },
   "claims": {
-   "no_candidate": 11,
-   "loss": 4
+   "no_candidate": 13,
+   "loss": 5
   },
-  "elapsed_s": 6753
+  "elapsed_s": 8091
  },
  "by_context": {
   "16000": {
@@ -897,42 +1064,42 @@
    }
   },
   "32000": {
-   "arms": 6,
-   "tokens": 2604974,
-   "calls": 197,
+   "arms": 9,
+   "tokens": 3936500,
+   "calls": 293,
    "failed_calls": 0,
    "unknown_usage_calls": 0,
    "overrun_calls": 0,
-   "search_launches": 2,
-   "validation_runs": 182,
+   "search_launches": 3,
+   "validation_runs": 280,
    "compactions": 0,
-   "workspace_resource_messages": 33,
-   "submitted": 4,
-   "proved": 2,
-   "fresh_qualified": 1,
+   "workspace_resource_messages": 49,
+   "submitted": 6,
+   "proved": 3,
+   "fresh_qualified": 2,
    "outcomes": {
-    "incorrect": 2,
-    "measured": 2
+    "incorrect": 3,
+    "measured": 3
    },
    "claims": {
-    "no_candidate": 5,
-    "loss": 1
+    "no_candidate": 7,
+    "loss": 2
    },
    "by_strategy": {
     "serial": {
-     "arms": 2,
-     "fresh_qualified": 0
+     "arms": 3,
+     "fresh_qualified": 1
     },
     "independent": {
-     "arms": 2,
+     "arms": 3,
      "fresh_qualified": 0
     },
     "shared": {
-     "arms": 2,
+     "arms": 3,
      "fresh_qualified": 1
     }
    }
   }
  },
- "status": "partial"
+ "status": "complete"
 }

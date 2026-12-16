@@ -1,0 +1,254 @@
+{
+ "schema": "spada-experiments/1",
+ "question": "Can cold GLM-5.3 searches for the same proof-gated f32 matrix product get through lowering and fresh WSE-3 validation?",
+ "protocol": {
+  "driver": "benchmark.py",
+  "model": {
+   "transport": "openai",
+   "cf_cli": false,
+   "model": "@cf/zai-org/glm-5.3",
+   "host": "cloudflare-workers-ai"
+  },
+  "sdk": "2.10.1",
+  "spada_commit": "984975fe02c781e956cd493bc309ec959b6b9165",
+  "qualification_sha256": "679a8c10fd4329a59ede83cb1370c30b339be0e8f76adc6ed18b75862a676901",
+  "wave_limits": {
+   "tokens": 12000000,
+   "wall_seconds": 21600
+  },
+  "planned_tokens": 11700000,
+  "per_arm": {
+   "search_seconds": 1800.0,
+   "search_launches": 12,
+   "repeats": 5,
+   "context_tokens": 32000,
+   "max_output": 16384
+  },
+  "plans": [
+   "control vs repair: fast feedback, 250k tokens per arm, before vs after prompt and lowering diagnostic changes.",
+   "cycles, fast, deep: 450k tokens per arm after changes.",
+   "workers: independent vs shared with four workers at diagnostic tile 4,4,4 and 300k tokens each; not a matched worker-count comparison."
+  ],
+  "interpretation": [
+   "Arms start cold. Sealed validation inputs are shared within a workload and batch; fresh seeds differ between batches. No fixed model sampling seed.",
+   "Search launches include diagnostic replays. Validation runs are fresh simulator run directories, outside the search cap. Timing samples are whole-job cycles.",
+   "Only the 6,6,6 workload is a ranking workload and it has weak signal. Arm outcomes are descriptive, not general strategy or speed claims."
+  ]
+ },
+ "pilot_diagnosis": {
+  "excluded_from_wave_totals": true,
+  "archived_failures": {
+   "cancel_witness": 16,
+   "dataflow_overlap": 1,
+   "emit_assignment_nonconstant": 10
+  },
+  "diagnosis": [
+   "In ten lowering failures the last log line was a resource statistic rather than the exception raised while evaluating a compound destination index.",
+   "The six incorrect large independent submissions used only local data. Structurally, four incorrect large serial submissions had no stores and two wrote only a subset of outputs. None reached lowering.",
+   "The other unproved submission stalled waiting for a stream. The only measured debug candidate tied the faster reference."
+  ]
+ },
+ "totals": {
+  "arms": 6,
+  "tokens": 1446064,
+  "calls": 128,
+  "search_launches": 0,
+  "validation_runs": 168,
+  "submitted": 9,
+  "proved": 1,
+  "candidates": {
+   "build_failed": 1,
+   "incorrect": 8
+  },
+  "validation": {
+   "no_candidate": 6
+  }
+ },
+ "batches": [
+  {
+   "id": "control",
+   "plan_sha256": "55b08372c66433fa5af403ee86b860a04b85e3e6627c05834c80779f4e2dd314",
+   "inputs_sha256": "0af7822d8104105344fa2aac51a221988174631a228f6d07d1040333eea667ea",
+   "public_prompt_sha256": {
+    "small": "2ccdd9d2fe70c63c1a20a2860c395ada1efd987bbb2ac19e23676ee9dfb32619",
+    "large": "57c7d57d98679ecfad53772d227816179c56746fdf88e2bceeaf16fab850999b"
+   },
+   "started": "2026-12-16T13:52:06+00:00",
+   "finished": "2026-12-16T14:10:32+00:00",
+   "feedback": "fast",
+   "tokens_per_arm": 250000,
+   "workloads": {
+    "small": {
+     "tile": [
+      2,
+      3,
+      2
+     ],
+     "kind": "debug",
+     "sealed_cases_sha256": "1ac2f64a6e5bde0afd6aa5418f021b53b367dcdb72923ba873515ba0777fb35f"
+    },
+    "large": {
+     "tile": [
+      6,
+      6,
+      6
+     ],
+     "kind": "weak_signal",
+     "sealed_cases_sha256": "d78feaa409b20507c9391caf51e202e8ef4b4bf091bc9fe362a816ba60f3f521"
+    }
+   },
+   "totals": {
+    "arms": 6,
+    "tokens": 1446064,
+    "calls": 128,
+    "search_launches": 0,
+    "validation_runs": 168,
+    "submitted": 9,
+    "proved": 1,
+    "candidates": {
+     "build_failed": 1,
+     "incorrect": 8
+    },
+    "validation": {
+     "no_candidate": 6
+    }
+   },
+   "archived_failures": {
+    "cancel_witness": 8,
+    "emit_assignment_nonconstant": 1
+   },
+   "arms": [
+    {
+     "arm": "small-serial",
+     "workers": 1,
+     "status": "complete",
+     "stop": "tokens",
+     "tokens": 241527,
+     "calls": 22,
+     "search_launches": 0,
+     "validation_runs": 28,
+     "search_seconds": 279.04,
+     "submitted": 4,
+     "proved": 0,
+     "candidates": {
+      "incorrect": 4
+     },
+     "validation": "no_candidate",
+     "qualified_reference_medians": {
+      "baseline-split": 7206,
+      "cached-split": 7198
+     }
+    },
+    {
+     "arm": "small-independent",
+     "workers": 2,
+     "status": "complete",
+     "stop": "tokens",
+     "tokens": 239892,
+     "calls": 21,
+     "search_launches": 0,
+     "validation_runs": 28,
+     "search_seconds": 269.688,
+     "submitted": 2,
+     "proved": 0,
+     "candidates": {
+      "incorrect": 2
+     },
+     "validation": "no_candidate",
+     "qualified_reference_medians": {
+      "baseline-split": 7204,
+      "cached-split": 7193
+     }
+    },
+    {
+     "arm": "small-shared",
+     "workers": 2,
+     "status": "complete",
+     "stop": "tokens",
+     "tokens": 245989,
+     "calls": 22,
+     "search_launches": 0,
+     "validation_runs": 28,
+     "search_seconds": 216.957,
+     "submitted": 0,
+     "proved": 0,
+     "candidates": {},
+     "validation": "no_candidate",
+     "qualified_reference_medians": {
+      "baseline-split": 7201,
+      "cached-split": 7193
+     }
+    },
+    {
+     "arm": "large-serial",
+     "workers": 1,
+     "status": "complete",
+     "stop": "tokens",
+     "tokens": 230433,
+     "calls": 16,
+     "search_launches": 0,
+     "validation_runs": 28,
+     "search_seconds": 355.782,
+     "submitted": 0,
+     "proved": 0,
+     "candidates": {},
+     "validation": "no_candidate",
+     "qualified_reference_medians": {
+      "baseline-split": 14548,
+      "cached-split": 13816
+     }
+    },
+    {
+     "arm": "large-independent",
+     "workers": 2,
+     "status": "complete",
+     "stop": "tokens",
+     "tokens": 243538,
+     "calls": 22,
+     "search_launches": 0,
+     "validation_runs": 28,
+     "search_seconds": 308.169,
+     "submitted": 0,
+     "proved": 0,
+     "candidates": {},
+     "validation": "no_candidate",
+     "qualified_reference_medians": {
+      "baseline-split": 14545,
+      "cached-split": 13816
+     }
+    },
+    {
+     "arm": "large-shared",
+     "workers": 2,
+     "status": "complete",
+     "stop": "tokens",
+     "tokens": 244685,
+     "calls": 25,
+     "search_launches": 0,
+     "validation_runs": 28,
+     "search_seconds": 191.995,
+     "submitted": 3,
+     "proved": 1,
+     "candidates": {
+      "build_failed": 1,
+      "incorrect": 2
+     },
+     "validation": "no_candidate",
+     "qualified_reference_medians": {
+      "baseline-split": 14546,
+      "cached-split": 13818
+     }
+    }
+   ],
+   "provenance": {
+    "heads": [
+     "84f6d6e5c520e05a5612e16bb607d57f2912d627"
+    ],
+    "dirty_manifests": 6,
+    "source_map_sha256": [
+     "02e6439f74d6c1e582d50682eb2a794f2abed79f3f6f7120e79f4284146e15fa"
+    ]
+   }
+  }
+ ]
+}

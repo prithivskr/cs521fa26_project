@@ -8,6 +8,8 @@ import tempfile
 import time
 import unittest
 
+from agentic.jobs.matmul import seed
+from agentic.jobs.matmul.references import references
 from agentic.workspace import FORMAT, Workspace
 from agentic.workspace_syntax import GLOBALS, PRELUDE, TYPES, parse_definition
 
@@ -181,6 +183,17 @@ class RocqWorkspace(unittest.TestCase):
         self.assertEqual(len(first), 2 + 2 * 2 * 3)
         self.assertNotIn('MultiplyAccumulateOperator', json.dumps(ir))
         self.assertEqual(workspace.snapshot()['definitions'][-1]['name'], 'root')
+
+    def test_split_seeds_match_extracted_schedules(self):
+        # A non-square tile catches index errors. The speed workload used to
+        # exhaust the 4 GiB workspace during readback, before inference.
+        for shape in ((2, 3, 4), (6, 6, 6)):
+            expected = references(self.stage / f'references-{shape[0]}', shape)
+            for label in ('baseline-split', 'cached-split'):
+                with self.subTest(shape=shape, label=label):
+                    workspace = self.fresh()
+                    workspace.restore(seed.snapshot(shape, label))
+                    self.assertEqual(workspace.check(workspace.revision, 'summa'), expected[label])
 
     def test_revisions_snapshots_and_persistence(self):
         workspace = self.fresh()

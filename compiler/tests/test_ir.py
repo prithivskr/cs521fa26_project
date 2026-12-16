@@ -13,6 +13,8 @@ from pathlib import Path
 
 from agentic import ir
 from agentic import ir_syntax as S
+from agentic.job import FieldSpec, GridABI
+from agentic.jobs.matmul import matmul_abi
 
 COMPILER = Path(__file__).resolve().parents[1]
 VERIF = COMPILER.parent / "verif"
@@ -377,24 +379,26 @@ class DecodeTest(unittest.TestCase):
         deep = [S.Assign(cell("c", i32(0)), f32(0))]
         for n in range(20):
             deep = [loop(S.For, f"q{n}", 0, 1, deep)]
-        self.assertEqual(ir.validate(js(single(deep)), SHAPE), [(0, 0)])
+        abi = matmul_abi(SHAPE)
+        self.assertEqual(ir.validate(js(single(deep)), abi), [(0, 0)])
         # Grid ranges are bounded before materialisation.
         huge = kernel(io(), [[S.Compute(COORDS, S.Grid(rng(0, 2_000_000_000), rng(0, 2)), [])]])
         with self.assertRaises(ir.IRError) as cm:
-            ir.validate(js(huge), SHAPE)
+            ir.validate(js(huge), abi)
         self.assertEqual(cm.exception.kind, "invalid")
         # Field lengths must be I32 literals, as Matmul.cells requires.
         for dim in (S.Binary(i32(2), "Times", i32(3)), S.Constant("Bool", S.BooleanValue(True))):
             bad = single([], fields=(S.Field(S.Array(S.Scalar("F32"), (dim,)), nm("t"), False),))
             with self.assertRaises(ir.IRError) as cm:
-                ir.validate(js(bad), SHAPE)
+                ir.validate(js(bad), abi)
             self.assertEqual(cm.exception.kind, "invalid")
 
 
 class ValidateTest(unittest.TestCase):
-    def assertInvalid(self, k, kind, shape=SHAPE):
+    def assertInvalid(self, k, kind, abi=None, *, shape=SHAPE):
+        target = matmul_abi(shape) if abi is None else abi
         with self.assertRaises(ir.IRError) as cm:
-            ir.validate(js(k) if isinstance(k, S.Kernel) else k, shape)
+            ir.validate(js(k) if isinstance(k, S.Kernel) else k, target)
         self.assertEqual(cm.exception.kind, kind, str(cm.exception))
 
     def assertSchedule(self, schedule, tasks):
@@ -402,29 +406,35 @@ class ValidateTest(unittest.TestCase):
         self.assertEqual({pe: schedule.count(pe) for pe in tasks}, tasks)
         self.assertEqual(len(schedule), sum(tasks.values()))
 
+    def test_real_domain_rejects_nonfinite_literals(self):
+        for bits in (0x7f800000, 0xff800000, 0x7fc00001):
+            self.assertInvalid(single([S.Assign(cell("c", i32(0)), f32(bits))]), "unsupported")
+
     def test_summa_schedules(self):
+        abi = matmul_abi(SHAPE)
         for order in ("baseline", "cached"):
-            s = ir.validate(js(summa(order)), SHAPE)
-            self.assertSchedule(s, {pe: 2 for pe in ir.PES})
+            s = ir.validate(js(summa(order)), abi)
+            self.assertSchedule(s, {pe: 2 for pe in abi.pes})
             # Phase 2 is driven by stage-1 senders, not by PE order.
             self.assertEqual(s[4], (1, 1))
 
     def test_split_and_fused_loops_validate(self):
         for shape in (SHAPE, (1, 1, 1), (3, 2, 4)):
+            abi = matmul_abi(shape)
             for fused in (False, True):
-                self.assertSchedule(ir.validate(js(split_summa(shape, fused)), shape), {pe: 2 for pe in ir.PES})
+                self.assertSchedule(ir.validate(js(split_summa(shape, fused)), abi), {pe: 2 for pe in abi.pes})
 
     def test_chain_order_follows_communication(self):
-        self.assertEqual(ir.validate(js(chain()), SHAPE), [(0, 0), (1, 0), (1, 1), (0, 1)])
+        self.assertEqual(ir.validate(js(chain()), matmul_abi(SHAPE)), [(0, 0), (1, 0), (1, 1), (0, 1)])
 
     def test_foreach_map_and_completions(self):
-        self.assertEqual(ir.validate(js(foreach_kernel()), SHAPE), [(0, 0), (1, 0)])
+        self.assertEqual(ir.validate(js(foreach_kernel()), matmul_abi(SHAPE)), [(0, 0), (1, 0)])
 
     def test_completion_scope(self):
         inner = lambda: S.Map((coord("k"),), (rng(0, 1),), (S.Assign(cell("c", var("k")), f32(0)),), nm("e"))
         looped = S.For((coord("j"),), (rng(0, 1),), (inner(), S.Await(nm("e"))))
         ok = single([looped, looped])
-        self.assertEqual(ir.validate(js(ok), SHAPE), [(0, 0)])
+        self.assertEqual(ir.validate(js(ok), matmul_abi(SHAPE)), [(0, 0)])
         leak = single([looped, S.Await(nm("e"))])
         self.assertInvalid(leak, "invalid")
 
@@ -445,13 +455,14 @@ class ValidateTest(unittest.TestCase):
             dataflow(stream("e", 1, 0), stream("f", 1, 0)),
             compute(0, 0, [S.Send(var("a"), var("e"), None), S.Send(var("a"), var("f"), None)]),
             compute(1, 0, [S.Receive(var("t"), var("e"), None), S.Receive(var("u"), var("f"), None)])]])
-        self.assertEqual(ir.validate(js(fixed), SHAPE), [(0, 0), (1, 0)])
+        self.assertEqual(ir.validate(js(fixed), matmul_abi(SHAPE)), [(0, 0), (1, 0)])
 
     def test_store_index_lowering(self):
+        abi = matmul_abi(SHAPE)
         ok = single([loop(S.For, "i", 0, 4, [S.Assign(cell("c", var("i")), f32(0))])])
-        self.assertEqual(ir.validate(js(ok), SHAPE), [(0, 0)])
+        self.assertEqual(ir.validate(js(ok), abi), [(0, 0)])
         const = single([S.Assign(cell("c", S.Binary(i32(2), "Times", i32(1))), f32(0))])
-        self.assertEqual(ir.validate(js(const), SHAPE), [(0, 0)])
+        self.assertEqual(ir.validate(js(const), abi), [(0, 0)])
         self.assertInvalid(single([loop(S.For, "i", 0, 4, [
             S.Assign(cell("c", plus(var("i"), i32(1))), f32(0))])]), "unsupported")
         for idx in (var("x"), var("y"), S.Binary(var("x"), "Times", i32(1)),
@@ -462,7 +473,7 @@ class ValidateTest(unittest.TestCase):
     def test_loop_bound_lowering(self):
         ok = single([S.For((coord("i"),), (S.Range(i32(0), S.Binary(i32(1), "Plus", i32(2)), None),),
                            (S.Assign(cell("c", i32(0)), f32(0)),))])
-        self.assertEqual(ir.validate(js(ok), SHAPE), [(0, 0)])
+        self.assertEqual(ir.validate(js(ok), matmul_abi(SHAPE)), [(0, 0)])
         for r in (S.Range(i32(0), var("x"), None),
                   S.Range(i32(0), plus(var("x"), i32(1)), None),
                   S.Range(i32(0), i32(4), var("x")),
@@ -478,12 +489,12 @@ class ValidateTest(unittest.TestCase):
             S.Dataflow(COORDS, S.Grid(rng(0, 1), rng(0, 2)), ()),
             S.Dataflow(COORDS, S.Grid(rng(1, 2), rng(0, 2)), ()),
             compute(0, 0, [S.Assign(cell("c", i32(0)), f32(0))])]])
-        self.assertEqual(ir.validate(js(disjoint), SHAPE), [(0, 0)])
+        self.assertEqual(ir.validate(js(disjoint), matmul_abi(SHAPE)), [(0, 0)])
         top_overlap = kernel(io(), [[compute(0, 0, [])]], top=(dataflow(), dataflow()))
         self.assertInvalid(top_overlap, "unsupported")
 
     def test_inputs_may_be_overwritten(self):
-        self.assertEqual(ir.validate(js(clobber()), SHAPE), [(0, 0), (1, 0), (1, 0)])
+        self.assertEqual(ir.validate(js(clobber()), matmul_abi(SHAPE)), [(0, 0), (1, 0), (1, 0)])
         # Overwriting does not relax the other checks.
         bad = kernel(io(), [[compute(0, 0, [S.Assign(cell("a", i32(6)), f32(0))])]])
         self.assertInvalid(bad, "invalid")
@@ -491,7 +502,7 @@ class ValidateTest(unittest.TestCase):
     def test_pe_idle_in_some_phases(self):
         k = kernel(io(), [[compute(1, 1, [S.Assign(cell("c", i32(0)), cell("a", i32(5)))])],
                           [S.Compute(COORDS, S.Grid(rng(0, 2), point(0)), [S.Assign(cell("c", i32(0)), f32(0))])]])
-        self.assertEqual(ir.validate(js(k), SHAPE), [(1, 1), (0, 0), (1, 0)])
+        self.assertEqual(ir.validate(js(k), matmul_abi(SHAPE)), [(1, 1), (0, 0), (1, 0)])
 
     def test_abi(self):
         mt, kt, nt = SHAPE
@@ -523,7 +534,7 @@ class ValidateTest(unittest.TestCase):
         # Scratch written in an earlier phase stays initialized; c starts as the loader's +0.
         ok = kernel(io() + (scalar("s"),), [[compute(0, 0, [S.Assign(var("s"), cell("c", i32(3)))])],
                                            [compute(0, 0, [S.Assign(cell("c", i32(0)), var("s"))])]])
-        self.assertEqual(ir.validate(js(ok), SHAPE), [(0, 0), (0, 0)])
+        self.assertEqual(ir.validate(js(ok), matmul_abi(SHAPE)), [(0, 0), (0, 0)])
 
     def test_stuck_and_undrained(self):
         swap = kernel(io() + (buf("t", 6),), [[dataflow(stream("e", 1, 0), stream("w", -1, 0)),
@@ -588,10 +599,116 @@ class ValidateTest(unittest.TestCase):
         self.assertInvalid(kernel(io() + (S.Field(S.Scalar("I32"), nm("n"), False),), [[compute(0, 0, [])]]),
                            "unsupported")
 
-    def test_bad_shape_argument(self):
-        for shape in ((2, 3), (0, 3, 2), [2, 3, 2], (2.0, 3, 2)):
+    def test_bad_abi_argument(self):
+        for bad in ((2, 3, 2), (2, 3), [2, 3, 2], None):
             with self.assertRaises(ValueError):
-                ir.validate(js(split_summa()), shape)
+                ir.validate(js(split_summa()), bad)
+
+    def test_non_square_2x1_grid_abi(self):
+        abi = GridABI(
+            width=2,
+            height=1,
+            fields=(
+                FieldSpec("u", 4, "f32", "input", False),
+                FieldSpec("v", 4, "f32", "output", False),
+            ),
+        )
+        grid = S.Grid(rng(0, 2), rng(0, 1))
+        fields = (buf("u", 4, True), buf("v", 4, True), buf("t", 4))
+        ping_double = S.Kernel("ping_double", (), (), (
+            S.Place(COORDS, grid, fields),
+            S.Phase((
+                S.Dataflow(COORDS, grid, (stream("e", 1, 0, 4),)),
+                compute(0, 0, [S.Send(var("u"), var("e"), None)]),
+                compute(1, 0, [S.Receive(var("t"), var("e"), None)]),
+            )),
+            S.Phase((
+                compute(1, 0, [loop(S.For, "i", 0, 4, [
+                    S.Assign(cell("v", var("i")), plus(cell("t", var("i")), cell("t", var("i")))),
+                ])]),
+            )),
+        ))
+        self.assertEqual(ir.validate(js(ping_double), abi), [(0, 0), (1, 0), (1, 0)])
+        off_grid = S.Kernel("off", (), (), (
+            S.Place(COORDS, grid, fields),
+            S.Phase((compute(0, 1, [S.Assign(cell("v", i32(0)), cell("u", i32(0)))]),)),
+        ))
+        self.assertInvalid(off_grid, "invalid", abi)
+
+    def test_external_output_zero_init_semantics(self):
+        abi_uninit = GridABI(
+            width=2,
+            height=1,
+            fields=(
+                FieldSpec("u", 4, "f32", "input", False),
+                FieldSpec("v", 4, "f32", "output", False),
+            ),
+        )
+        abi_zero = GridABI(
+            width=2,
+            height=1,
+            fields=(
+                FieldSpec("u", 4, "f32", "input", False),
+                FieldSpec("v", 4, "f32", "output", True),
+            ),
+        )
+        abi_inout = GridABI(
+            width=2,
+            height=1,
+            fields=(
+                FieldSpec("u", 4, "f32", "input", False),
+                FieldSpec("v", 4, "f32", "inout", False),
+            ),
+        )
+        grid = S.Grid(rng(0, 2), rng(0, 1))
+        fields = (buf("u", 4, True), buf("v", 4, True))
+        read_before_write = S.Kernel("rbw", (), (), (
+            S.Place(COORDS, grid, fields),
+            S.Phase((compute(0, 0, [S.Assign(cell("v", i32(0)), plus(cell("v", i32(0)), cell("u", i32(0))))]),)),
+        ))
+        self.assertInvalid(read_before_write, "uninitialized", abi_uninit)
+        self.assertEqual(ir.validate(js(read_before_write), abi_zero), [(0, 0)])
+        self.assertEqual(ir.validate(js(read_before_write), abi_inout), [(0, 0)])
+        write_then_read = S.Kernel("wtr", (), (), (
+            S.Place(COORDS, grid, fields),
+            S.Phase((compute(0, 0, [
+                S.Assign(cell("v", i32(0)), cell("u", i32(0))),
+                S.Assign(cell("v", i32(1)), cell("v", i32(0))),
+            ]),)),
+        ))
+        self.assertEqual(ir.validate(js(write_then_read), abi_uninit), [(0, 0)])
+
+    def test_grids_larger_than_two_along_either_axis(self):
+        fields_spec = (
+            FieldSpec("u", 2, "f32", "input", False),
+            FieldSpec("v", 2, "f32", "output", False),
+        )
+        fields = (buf("u", 2, True), buf("v", 2, True), buf("t", 2))
+        abi_3x1 = GridABI(width=3, height=1, fields=fields_spec)
+        grid_3x1 = S.Grid(rng(0, 3), rng(0, 1))
+        relay_3x1 = S.Kernel("relay_3x1", (), (), (
+            S.Place(COORDS, grid_3x1, fields),
+            S.Phase((
+                S.Dataflow(COORDS, grid_3x1, (stream("e", 1, 0, 2),)),
+                compute(0, 0, [S.Send(var("u"), var("e"), None)]),
+                compute(1, 0, [S.Receive(var("t"), var("e"), None), S.Send(var("t"), var("e"), None)]),
+                compute(2, 0, [S.Receive(var("v"), var("e"), None)]),
+            )),
+        ))
+        self.assertEqual(ir.validate(js(relay_3x1), abi_3x1), [(0, 0), (1, 0), (2, 0)])
+
+        abi_1x3 = GridABI(width=1, height=3, fields=fields_spec)
+        grid_1x3 = S.Grid(rng(0, 1), rng(0, 3))
+        relay_1x3 = S.Kernel("relay_1x3", (), (), (
+            S.Place(COORDS, grid_1x3, fields),
+            S.Phase((
+                S.Dataflow(COORDS, grid_1x3, (stream("n", 0, 1, 2),)),
+                compute(0, 0, [S.Send(var("u"), var("n"), None)]),
+                compute(0, 1, [S.Receive(var("t"), var("n"), None), S.Send(var("t"), var("n"), None)]),
+                compute(0, 2, [S.Receive(var("v"), var("n"), None)]),
+            )),
+        ))
+        self.assertEqual(ir.validate(js(relay_1x3), abi_1x3), [(0, 0), (0, 1), (0, 2)])
 
 
 @unittest.skipUnless(shutil.which("rocq") and VERIF.is_dir(), "needs rocq and verif/ sources")
@@ -647,15 +764,16 @@ class RocqTest(unittest.TestCase):
                                         (chain(), SHAPE), (summa("cached"), SHAPE), (clobber(), SHAPE),
                                         (foreach_kernel(), SHAPE))):
             data = js(k)
-            schedule = ir.validate(data, shape)
+            abi = matmul_abi(shape)
+            schedule = ir.validate(data, abi)
             fields = k.blocks[0].fields
             init = "".join(
                 f'if id_dec a (named "{f.field_id.name}") then repeat tt '
                 f'{1 if isinstance(f.field_type, S.Scalar) else f.field_type.shape[0].v.z} else '
                 for f in fields) + "[]"
             order = "; ".join(f"({x}, {y})" for x, y in schedule)
-            counts = "; ".join(str(schedule.count(pe)) for pe in ir.PES)
-            pes = "; ".join(f"({x}, {y})" for x, y in ir.PES)
+            counts = "; ".join(str(schedule.count(pe)) for pe in abi.pes)
+            pes = "; ".join(f"({x}, {y})" for x, y in abi.pes)
             lines += [
                 f"Definition k{n} : {ir.KERNEL_TYPE} := {ir.reify(data)}.",
                 f"Definition m{n} (p : pe) : @memory unit := fun a => {init}.",

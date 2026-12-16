@@ -17,11 +17,13 @@ import unittest
 from pathlib import Path
 
 from agentic import profile
+from agentic.jobs.matmul import matmul_abi
 from agentic.profile_csl import CslError, TAG_CAL_A, TAG_CAL_B, instrument, lowering_stats, read_program
 from agentic.profile_elf import PcMap, decode_rectangle, memory_summary, read_elf, user_symbols
 from agentic.profile_trace import idle_runs, op_class, read_trace
 
 WORK = Path(__file__).resolve().parents[1] / ".work"
+TEST_ABI = matmul_abi((2, 3, 2))
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -201,15 +203,19 @@ def mirror(code: str) -> str:
     return code
 
 
-def make_build(root: Path) -> Path:
+def make_build(root: Path, abi=TEST_ABI) -> Path:
     d = root / "build"
     (d / "out" / "bin").mkdir(parents=True)
     (d / "layout.csl").write_text(LAYOUT)
     (d / "code_0_0.csl").write_text(CODE)
     (d / "code_1_0.csl").write_text(mirror(CODE))
     (d / "lower.log").write_text(LOWER_LOG)
-    (d / "build.json").write_text(json.dumps({"kernel": "summa_baseline", "fabric_offsets": [4, 1],
-                                              "status": "built"}))
+    (d / "build.json").write_text(json.dumps({
+        "kernel": "summa_baseline",
+        "fabric_offsets": list(abi.fabric_offsets),
+        "abi": abi.to_dict(),
+        "status": "built",
+    }))
     # x = 4 at y = 1 and x = 5 at y = 1 on a 9-wide fabric: origins 13 and 14.
     for i, origin in enumerate((13, 14)):
         (d / "out" / "bin" / f"out_{i}_0.elf").write_bytes(
@@ -571,7 +577,7 @@ class DiagnoseProtocol(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
         self.dir = make_build(self.tmp)
-        clean = self.dir / "runs" / "000-fast"
+        clean = self.dir / "runs" / "000-run"
         clean.mkdir(parents=True)
         (clean / "result.json").write_text(json.dumps({"pe_cycles": [231, 216], "pe_coords": [[0, 0], [1, 0]]}))
         self.calls = []
@@ -580,18 +586,18 @@ class DiagnoseProtocol(unittest.TestCase):
     def reserve(self):
         self.reserved += 1
 
-    def simulate(self, directory, shape, *, case, trace=False, extra_u16=None, max_log_bytes=None):
+    def simulate(self, directory, abi, *, trace=False, extra_u16=None, max_log_bytes=None):
         self.calls.append((directory, trace, extra_u16))
         self.assertNotEqual(Path(directory).resolve(), self.dir.resolve())
         self.assertEqual(self.reserved, len(self.calls))  # reserved before launching
-        run = Path(directory) / "runs" / f"{len(self.calls):03d}-fast-trace"
+        run = Path(directory) / "runs" / f"{len(self.calls):03d}-run-trace"
         run.mkdir(parents=True)
         (run / "sim.log").write_text(TRACE)
         return {"ok": True, "status": "ok", "cycles": 7000, "pe_cycles": [231, 216],
                 "pe_coords": [[0, 0], [1, 0]], "run_dir": str(run), "errors": []}
 
     def test_exec_one_launch_then_cached(self):
-        out = profile.diagnose(self.dir, "exec:pe:0,0", IR, (2, 3, 2), self.reserve, simulate=self.simulate)
+        out = profile.diagnose(self.dir, "exec:pe:0,0", IR, TEST_ABI, self.reserve, simulate=self.simulate)
         self.assertEqual((out["launches"], self.reserved), (1, 1))
         self.assertEqual(self.calls[0][1], "inst_trace")
         f = out["findings"][0]
@@ -608,7 +614,7 @@ class DiagnoseProtocol(unittest.TestCase):
         self.assertEqual(f["observed"]["mix_issued"], {"fmov": 1})
         self.assertTrue(out["determinism"]["pe_cycles_equal"])
         self.assertNotIn(str(self.tmp), json.dumps(out))
-        again = profile.diagnose(self.dir, "exec:pe:0,0", IR, (2, 3, 2), self.reserve, simulate=self.simulate)
+        again = profile.diagnose(self.dir, "exec:pe:0,0", IR, TEST_ABI, self.reserve, simulate=self.simulate)
         self.assertEqual((again["cached"], again["launches"], self.reserved), (True, 0, 1))
 
     def test_wait_matches_wavelet_idents(self):
@@ -622,12 +628,12 @@ class DiagnoseProtocol(unittest.TestCase):
             "                          Imm:0020                        [     ] U0\n")
         simulate = self.simulate
 
-        def with_receiver(directory, shape, **kw):
-            result = simulate(directory, shape, **kw)
+        def with_receiver(directory, abi, **kw):
+            result = simulate(directory, abi, **kw)
             with open(Path(result["run_dir"]) / "sim.log", "a") as f:
                 f.write(receiver)
             return result
-        out = profile.diagnose(self.dir, "wait:stream:arow_0_1", IR, (2, 3, 2), self.reserve,
+        out = profile.diagnose(self.dir, "wait:stream:arow_0_1", IR, TEST_ABI, self.reserve,
                                simulate=with_receiver)
         self.assertEqual(self.calls[0][1], "inst_trace,landing,router")
         self.assertEqual(len(out["findings"]), 1)
@@ -643,14 +649,14 @@ class DiagnoseProtocol(unittest.TestCase):
 
     def test_invalid_region_reserves_nothing(self):
         with self.assertRaises(ValueError):
-            profile.diagnose(self.dir, "exec:pe:9,9", IR, (2, 3, 2), self.reserve, simulate=self.simulate)
+            profile.diagnose(self.dir, "exec:pe:9,9", IR, TEST_ABI, self.reserve, simulate=self.simulate)
         self.assertEqual(self.reserved, 0)
 
     def test_failed_instrumented_compile_reserves_nothing(self):
         def compile_csl(directory):
             self.assertIn("__prof_mark(", (Path(directory) / "code_0_0.csl").read_text())
             raise RuntimeError("cslc: error")
-        out = profile.diagnose(self.dir, "time:kernel", IR, (2, 3, 2), self.reserve,
+        out = profile.diagnose(self.dir, "time:kernel", IR, TEST_ABI, self.reserve,
                                simulate=self.simulate, compile_csl=compile_csl)
         self.assertEqual((out["launches"], self.reserved), (0, 0))
         self.assertIn("instrumented build failed", out["error"])
@@ -658,9 +664,9 @@ class DiagnoseProtocol(unittest.TestCase):
 
     def test_exec_task_scoped_metrics_and_replay_reuse(self):
         # First query runs inst_trace on pe:0,0 (1 launch); second queries task_slot_0 on the same build (0 launches).
-        pe_out = profile.diagnose(self.dir, "exec:pe:0,0", IR, (2, 3, 2), self.reserve, simulate=self.simulate)
+        pe_out = profile.diagnose(self.dir, "exec:pe:0,0", IR, TEST_ABI, self.reserve, simulate=self.simulate)
         self.assertEqual((pe_out["launches"], self.reserved), (1, 1))
-        task_out = profile.diagnose(self.dir, "exec:task:task_slot_0", IR, (2, 3, 2), self.reserve,
+        task_out = profile.diagnose(self.dir, "exec:task:task_slot_0", IR, TEST_ABI, self.reserve,
                                     simulate=self.simulate)
         self.assertEqual((task_out["launches"], self.reserved), (0, 1))
         self.assertTrue(task_out.get("reused_trace"))
@@ -681,7 +687,7 @@ class DiagnoseProtocol(unittest.TestCase):
 
     def test_exec_task_falls_back_to_pe_when_unidentifiable(self):
         # summa_baseline has no ELF symbol and no hw_tasks binding -> must fall back to PE attribution.
-        out = profile.diagnose(self.dir, "exec:task:summa_baseline", IR, (2, 3, 2), self.reserve,
+        out = profile.diagnose(self.dir, "exec:task:summa_baseline", IR, TEST_ABI, self.reserve,
                                simulate=self.simulate)
         self.assertEqual(out["attribution"], "pe")
         self.assertEqual(out["findings"][0]["attribution"], "pe")
@@ -694,29 +700,29 @@ class DiagnoseProtocol(unittest.TestCase):
             "                          Imm:0020                        [     ] U0\n")
         simulate = self.simulate
 
-        def with_receiver(directory, shape, **kw):
-            result = simulate(directory, shape, **kw)
+        def with_receiver(directory, abi, **kw):
+            result = simulate(directory, abi, **kw)
             with open(Path(result["run_dir"]) / "sim.log", "a") as f:
                 f.write(receiver)
             return result
-        w = profile.diagnose(self.dir, "wait:stream:arow_0_1", IR, (2, 3, 2), self.reserve, simulate=with_receiver)
+        w = profile.diagnose(self.dir, "wait:stream:arow_0_1", IR, TEST_ABI, self.reserve, simulate=with_receiver)
         self.assertEqual((w["launches"], self.reserved), (1, 1))
         self.assertTrue(w["coverage"]["complete"])
         # exec:pe:0,0 reuses the superset inst_trace,landing,router log with zero extra launches.
-        e = profile.diagnose(self.dir, "exec:pe:0,0", IR, (2, 3, 2), self.reserve, simulate=with_receiver)
+        e = profile.diagnose(self.dir, "exec:pe:0,0", IR, TEST_ABI, self.reserve, simulate=with_receiver)
         self.assertEqual((e["launches"], self.reserved), (0, 1))
         self.assertTrue(e.get("reused_trace"))
         self.assertTrue(e["coverage"]["complete"])
 
     def test_coverage_false_on_failed_run_malformed_and_missing_window(self):
         # 1. Failed run (ok=False) with intact sim.log must report coverage.complete=False and not be reused.
-        def failing_sim(directory, shape, **kw):
-            res = self.simulate(directory, shape, **kw)
+        def failing_sim(directory, abi, **kw):
+            res = self.simulate(directory, abi, **kw)
             return {**res, "ok": False, "status": "timeout", "errors": ["timed out"]}
-        out = profile.diagnose(self.dir, "exec:pe:0,0", IR, (2, 3, 2), self.reserve, simulate=failing_sim)
+        out = profile.diagnose(self.dir, "exec:pe:0,0", IR, TEST_ABI, self.reserve, simulate=failing_sim)
         self.assertFalse(out["coverage"]["complete"])
         # Different target must NOT reuse the failed replay log.
-        out2 = profile.diagnose(self.dir, "exec:task:task_slot_0", IR, (2, 3, 2), self.reserve,
+        out2 = profile.diagnose(self.dir, "exec:task:task_slot_0", IR, TEST_ABI, self.reserve,
                                 simulate=self.simulate)
         self.assertEqual(out2["launches"], 1)
         self.assertFalse(out2.get("reused_trace", False))
@@ -724,14 +730,14 @@ class DiagnoseProtocol(unittest.TestCase):
         # 2. Malformed trace line makes coverage.complete=False.
         d2 = make_build(self.tmp / "m")
 
-        def malformed_sim(directory, shape, **kw):
-            res = self.simulate(directory, shape, **kw)
+        def malformed_sim(directory, abi, **kw):
+            res = self.simulate(directory, abi, **kw)
             with open(Path(res["run_dir"]) / "sim.log", "a") as f:
                 f.write("@5 P4.1: Id: 13, Instr: x, Msg: [IS OP] garbage\n")
             return res
         self.calls.clear()
         self.reserved = 0
-        m_out = profile.diagnose(d2, "exec:pe:0,0", IR, (2, 3, 2), self.reserve, simulate=malformed_sim)
+        m_out = profile.diagnose(d2, "exec:pe:0,0", IR, TEST_ABI, self.reserve, simulate=malformed_sim)
         self.assertFalse(m_out["coverage"]["complete"])
         self.assertEqual(m_out["coverage"]["malformed_lines"], 1)
         self.assertTrue(any("did not parse" in u for u in m_out["uncertainty"]))
@@ -740,7 +746,7 @@ class DiagnoseProtocol(unittest.TestCase):
         d3 = make_build(self.tmp / "w")
         self.calls.clear()
         self.reserved = 0
-        w_out = profile.diagnose(d3, "wait:stream:arow_0_1", IR, (2, 3, 2), self.reserve, simulate=self.simulate)
+        w_out = profile.diagnose(d3, "wait:stream:arow_0_1", IR, TEST_ABI, self.reserve, simulate=self.simulate)
         self.assertFalse(w_out["coverage"]["complete"])
         f = w_out["findings"][0]
         self.assertIsNone(f["observed"]["user_window"])
@@ -769,29 +775,35 @@ class DiagnoseProtocol(unittest.TestCase):
         self.assertFalse(profile._determinism({"pe_cycles": []}, {"pe_cycles": []})["checked"])
         # Unbuilt build.json fails pre-flight before reserving a launch.
         (self.dir / "build.json").write_text(json.dumps({"kernel": "summa_baseline", "fabric_offsets": [4, 1],
-                                                          "status": "compiling"}))
+                                                          "abi": TEST_ABI.to_dict(), "status": "compiling"}))
+        with self.assertRaises(ValueError):
+            profile.diagnose(self.dir, "exec:pe:0,0", IR, TEST_ABI, self.reserve, simulate=self.simulate)
+        self.assertEqual(self.reserved, 0)
+        # Invalid ABI type fails validation before reserving a launch.
+        (self.dir / "build.json").write_text(json.dumps({"kernel": "summa_baseline", "fabric_offsets": [4, 1],
+                                                          "abi": TEST_ABI.to_dict(), "status": "built"}))
         with self.assertRaises(ValueError):
             profile.diagnose(self.dir, "exec:pe:0,0", IR, (2, 3, 2), self.reserve, simulate=self.simulate)
         self.assertEqual(self.reserved, 0)
-        # Shape mismatch fails pre-flight before reserving a launch.
+        # ABI mismatch fails pre-flight before reserving a launch.
         (self.dir / "build.json").write_text(json.dumps({"kernel": "summa_baseline", "fabric_offsets": [4, 1],
-                                                          "status": "built", "shape": [4, 4, 4]}))
+                                                          "status": "built", "abi": matmul_abi((4, 4, 4)).to_dict()}))
         with self.assertRaises(ValueError):
-            profile.diagnose(self.dir, "exec:pe:0,0", IR, (2, 3, 2), self.reserve, simulate=self.simulate)
+            profile.diagnose(self.dir, "exec:pe:0,0", IR, TEST_ABI, self.reserve, simulate=self.simulate)
         self.assertEqual(self.reserved, 0)
         # TargetError (RuntimeError) / OSError from simulate() is caught and not cached in finding.json.
         (self.dir / "build.json").write_text(json.dumps({"kernel": "summa_baseline", "fabric_offsets": [4, 1],
-                                                          "status": "built", "shape": [2, 3, 2]}))
+                                                          "status": "built", "abi": TEST_ABI.to_dict()}))
 
         def boom(*_a, **_kw):
             self.calls.append(("boom",))
             raise RuntimeError("simulate: container failed")
-        err = profile.diagnose(self.dir, "exec:pe:0,0", IR, (2, 3, 2), self.reserve, simulate=boom)
+        err = profile.diagnose(self.dir, "exec:pe:0,0", IR, TEST_ABI, self.reserve, simulate=boom)
         self.assertEqual((err["launches"], self.reserved), (1, 1))
         self.assertIn("diagnostic simulation failed", err["error"])
         self.assertTrue(err["artifact"].endswith("error.json"))
         # Subsequent call retries (not poisoned by error.json) and succeeds.
-        ok = profile.diagnose(self.dir, "exec:pe:0,0", IR, (2, 3, 2), self.reserve, simulate=self.simulate)
+        ok = profile.diagnose(self.dir, "exec:pe:0,0", IR, TEST_ABI, self.reserve, simulate=self.simulate)
         self.assertEqual((ok["launches"], self.reserved), (1, 2))
         self.assertTrue(ok["coverage"]["complete"])
 
@@ -805,7 +817,7 @@ class DiagnoseProtocol(unittest.TestCase):
             mirror(CODE).replace("const arow_0_1_color_in: color = @get_color(0);",
                                  "const arow_0_1_color_in: color = @get_color(0);\n"
                                  "const brow_0_1_color_in: color = @get_color(0);"))
-        out = profile.diagnose(self.dir, "wait:stream:arow_0_1", IR, (2, 3, 2), self.reserve,
+        out = profile.diagnose(self.dir, "wait:stream:arow_0_1", IR, TEST_ABI, self.reserve,
                                simulate=self.simulate)
         f = out["findings"][0]
         self.assertEqual(f["observed"]["shared_color_streams"], ["brow_0_1"])
@@ -822,28 +834,28 @@ class SdkDiagnose(unittest.TestCase):
         WORK.mkdir(exist_ok=True)
         tmp = Path(tempfile.mkdtemp(prefix="profile-sdk.", dir=WORK))
         d = tmp / "build"
-        shape = (2, 3, 2)
-        target.build(ir, d, shape)
-        fast = target.simulate(d, shape, case="fast")
+        abi = matmul_abi((2, 3, 2))
+        target.build(ir, d, abi)
+        fast = target.simulate(d, abi)
         self.assertTrue(fast["ok"], fast.get("errors"))
         p = profile.profile(d, fast, ir)
         self.assertTrue(p["valid"])
         self.assertEqual(p["memory"]["limiting_pe"], [0, 0])
         reserved = []
-        time_ = profile.diagnose(d, "time:kernel", ir, shape, lambda: reserved.append(1))
+        time_ = profile.diagnose(d, "time:kernel", ir, abi, lambda: reserved.append(1))
         self.assertTrue(time_["coverage"]["complete"], time_)
         self.assertEqual(len(time_["findings"]), 4)
-        exec_ = profile.diagnose(d, "exec:pe:1,1", ir, shape, lambda: reserved.append(1))
+        exec_ = profile.diagnose(d, "exec:pe:1,1", ir, abi, lambda: reserved.append(1))
         self.assertTrue(exec_["determinism"]["pe_cycles_equal"])
         self.assertGreater(exec_["findings"][0]["observed"]["vector_elements"], 0)
-        wait = profile.diagnose(d, "wait:pe:1,1", ir, shape, lambda: reserved.append(1))
+        wait = profile.diagnose(d, "wait:pe:1,1", ir, abi, lambda: reserved.append(1))
         self.assertTrue(wait["coverage"]["complete"], wait)
         self.assertTrue(all(f["observed"]["matched_injections"] == f["observed"]["arrivals"]
                             for f in wait["findings"]))
         self.assertEqual(len(reserved), 3)
         # Task-scoped exec reuses the existing replay log (0 extra launches) and reports true task attribution.
         top_task = time_["findings"][0]["observed"]["tasks"][0]["task"]
-        exec_task = profile.diagnose(d, f"exec:task:{top_task}", ir, shape, lambda: reserved.append(1))
+        exec_task = profile.diagnose(d, f"exec:task:{top_task}", ir, abi, lambda: reserved.append(1))
         self.assertEqual(len(reserved), 3)
         self.assertTrue(exec_task.get("reused_trace"))
         self.assertEqual(exec_task["attribution"], "task")

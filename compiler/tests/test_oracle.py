@@ -1,4 +1,4 @@
-"""Tests for the trusted f32 job oracle (agentic.oracle)."""
+"""Tests for historical IEEE matmul arithmetic (agentic.jobs.matmul.ieee) and ABI timing_inputs."""
 
 import json
 import os
@@ -11,7 +11,8 @@ from unittest import mock
 
 import numpy as np
 
-from agentic import oracle as o
+from agentic.job import FieldSpec, GridABI, timing_inputs
+from agentic.jobs.matmul import ieee as o
 
 COMPILER = Path(__file__).resolve().parents[1]
 VERIF = COMPILER.parent / "verif"
@@ -259,7 +260,7 @@ class HostAcceleratorTest(unittest.TestCase):
 
     def test_expected_is_the_recurrence(self):
         for shape in [(1, 1, 1), SHAPE, (3, 2, 1), (1, 4, 3)]:
-            for case in [*o.FINAL_CASES, "random:7", "bits:9"]:
+            for case in [*o.IEEE_CASES, "random:7", "bits:9"]:
                 with self.subTest(shape=shape, case=case):
                     a, b = o.inputs(shape, case)
                     a0, b0 = a.copy(), b.copy()
@@ -296,7 +297,7 @@ class HostAcceleratorTest(unittest.TestCase):
 
 class InputsTest(unittest.TestCase):
     def test_shapes_types_determinism(self):
-        for case in [*o.FINAL_CASES, o.fresh_case(), o.fresh_case("bits")]:
+        for case in [*o.IEEE_CASES, o.fresh_case(), o.fresh_case("bits")]:
             with self.subTest(case=case):
                 a, b = o.inputs((2, 3, 5), case)
                 self.assertEqual((a.shape, b.shape), ((4, 6), (6, 10)))
@@ -317,6 +318,7 @@ class InputsTest(unittest.TestCase):
     def test_rejects_bad_arguments(self):
         for shape, case in [
             (SHAPE, "nope"), (SHAPE, "random:01"), (SHAPE, "random:-1"), (SHAPE, "random:"),
+            (SHAPE, "ieee:1"),
             ((2, 3), "fast"), ((2, 0, 2), "fast"), ([2, 3, 2], "fast"), ((2, 3.0, 2), "fast"),
             ((True, 3, 2), "fast"),
         ]:
@@ -341,6 +343,8 @@ class InputsTest(unittest.TestCase):
 
 
 class WitnessTest(unittest.TestCase):
+    """Historical IEEE witnesses against the bit-exact comparator."""
+
     def outputs(self, case, shape=SHAPE):
         a, b = o.inputs(shape, case)
         return a, b, o.expected(a, b)
@@ -358,9 +362,9 @@ class WitnessTest(unittest.TestCase):
             mag = np.abs(x[x != 0])
             self.assertTrue(((mag >= 1) & (mag <= 2.0**24)).all())
 
-    def test_final_cases_cover_special_results(self):
+    def test_ieee_cases_cover_special_results(self):
         seen = set()
-        for case in o.FINAL_CASES:
+        for case in o.IEEE_CASES:
             u = bits_of(self.outputs(case)[2]).ravel().tolist()
             for x in u:
                 if x == NAN:
@@ -378,7 +382,7 @@ class WitnessTest(unittest.TestCase):
 
     def test_mutants_rejected(self):
         catches = {}
-        for case in o.FINAL_CASES:
+        for case in o.IEEE_CASES:
             a, b, c = self.outputs(case)
             for name, run in MUTANTS.items():
                 if not o.compare(run(a, b), c)["ok"]:
@@ -406,6 +410,8 @@ class WitnessTest(unittest.TestCase):
 
 
 class CompareTest(unittest.TestCase):
+    """Historical bit-exact comparator."""
+
     def check(self, actual, want):
         r = o.compare(f32([actual]), f32([want]))
         json.dumps(r, allow_nan=False)
@@ -458,7 +464,43 @@ class CompareTest(unittest.TestCase):
     def test_accepts_strided_actual(self):
         a, b = o.inputs(SHAPE, "special")
         c = o.expected(a, b)
-        self.assertTrue(o.compare(np.asfortranarray(c), c)["ok"])
+        r = o.compare(np.asfortranarray(c), c)
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["policy"], o.IEEE_POLICY)
+
+
+class TimingInputsTest(unittest.TestCase):
+    def test_device_oracle_exports_removed(self):
+        for name in ("POLICY", "FINAL_CASES", "final_case", "check"):
+            self.assertFalse(hasattr(o, name), name)
+
+    def test_timing_inputs_shapes_determinism_and_roles(self):
+        abi = GridABI(
+            width=3,
+            height=2,
+            fields=(
+                FieldSpec("a", 5, role="input"),
+                FieldSpec("b", 4, role="inout"),
+                FieldSpec("c_zero", 3, role="output", zero_init=True),
+                FieldSpec("c_raw", 6, role="output", zero_init=False),
+            ),
+        )
+        first = timing_inputs(abi)
+        second = timing_inputs(abi)
+        self.assertEqual(set(first), {"a", "b", "c_zero"})
+        self.assertNotIn("c_raw", first)
+        self.assertEqual(first["a"].shape, (2, 3, 5))
+        self.assertEqual(first["b"].shape, (2, 3, 4))
+        self.assertEqual(first["c_zero"].shape, (2, 3, 3))
+        for name, arr in first.items():
+            self.assertEqual(arr.dtype, np.uint32, name)
+            self.assertTrue(arr.flags.c_contiguous, name)
+            self.assertTrue(np.array_equal(arr, second[name]), name)
+        for name in ("a", "b"):
+            vals = first[name].view(np.float32)
+            self.assertTrue(np.isfinite(vals).all(), name)
+            self.assertTrue(((vals >= 1.0) & (vals < 2.0)).all(), name)
+        self.assertTrue((first["c_zero"] == np.uint32(0)).all())
 
 
 if __name__ == "__main__":

@@ -11,7 +11,7 @@ def ref(validated=True, proved=True, cycles=10000, spread=100, kernel=5000, ram=
     fast = {**FAST, 'launches': 5,
             'cycle_count': {'median': cycles, 'min': cycles - spread // 2, 'max': cycles + spread - spread // 2},
             'pe_cycles_max': {'median': kernel, 'min': kernel, 'max': kernel}}
-    return {'status': 'qualified' if validated else 'target_mismatch', 'proved': proved,
+    return {'status': 'qualified' if validated else 'simulation_failed', 'proved': proved,
             'validated': validated, 'cycles': cycles if validated else None,
             'samples': [cycles] * 5 if validated else None,
             'seconds': {'proof': proof, 'build': 20.0}, 'fast': fast,
@@ -104,9 +104,12 @@ class Selection(unittest.TestCase):
         result = {'criteria': qualify.CRITERIA, 'ladder': [], 'rungs': [record],
                   'selection': qualify.select([record]), 'deep': qualify._compact(
                       {'run_dir': home, 'note': f'see {home}/log', 'artifacts': {'a': home}})}
-        text = json.dumps(qualify.summary(result, ['qualify.py']))
+        summary = qualify.summary(result, ['qualify.py'])
+        text = json.dumps(summary)
         self.assertNotIn(home, text)
         self.assertNotIn(str(qualify.ROOT), text)
+        self.assertNotIn('numeric_policy', summary['criteria'])
+        self.assertNotIn('oracle', summary['criteria']['compatible'])
 
 
 if __name__ == '__main__':

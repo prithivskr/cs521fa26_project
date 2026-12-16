@@ -45,7 +45,7 @@ FAKE = textwrap.dedent(r'''
         if winner:
             impl['candidate'] = {'status': 'qualified', 'proved': True, 'validated': True,
                                  'cycles': 600, 'samples': [598, 600, 603]}
-        return {'claim': 'win' if winner else None, 'cases': ['fast', 'cancel'],
+        return {'claim': 'win' if winner else None,
                 'fastest_compatible': 'cached-split', 'median_speedup': 1.5 if winner else None,
                 'clear_win': bool(winner), 'implementations': impl}
     winner = {'source': str(work), 'path': str(work / 'winner'), 'ir_hash': 'abc',
@@ -127,6 +127,11 @@ FAKE = textwrap.dedent(r'''
         sys.exit(130)
     (work / 'validation' / strategy / 'candidate' / 'device' / 'runs' / '000-fast').mkdir(parents=True)
     step.update(verdict='clear win over cached-split', speedup=1.5, report=report(True))
+    if mode == 'fallback':
+        step['winner'] = dict(winner, implementation='cached-split', cycles=900)
+        step.update(verdict='kept SpaDA cached-split (challenger: tie)', speedup=None)
+        step['report'].update(claim='tie', clear_win=False, median_speedup=1.01)
+        step['report']['implementations']['candidate'].update(cycles=891, samples=[880, 891, 910])
     write(work / 'manifest.json', manifest)
     sys.exit(0)
 ''')
@@ -189,18 +194,22 @@ class DriverTest(unittest.TestCase):
         self.assertEqual(spent['unknown_usage_calls'], 1)
         args = arms['small-independent']['attempts'][0]['argv']
         self.assertEqual(args[args.index('--workers') + 1], '2')
-        # Every arm of a workload, including revalidation, uses the one sealed case file.
-        small = {a['argv'][a['argv'].index('--cases') + 1] for arm in ('small-serial', 'small-independent')
-                 for a in arms[arm]['attempts']}
-        self.assertEqual(len(small), 1)
-        cases = json.loads((benchmark.REPO / small.pop()).read_text())
-        self.assertEqual(cases[:len(benchmark.final_cases())], benchmark.final_cases())
-        self.assertIn('fast', cases)
+        for arm in arms.values():
+            for attempt in arm['attempts']:
+                self.assertNotIn('--cases', attempt['argv'])
+        self.assertEqual(list(self.bench.glob('cases-*.json')), [])
+        plan = json.loads((self.bench / 'plan.json').read_text())
+        self.assertNotIn('sealed_cases', plan)
+        self.assertNotIn('numeric_policy', plan)
         self.assertNotIn('--workers', arms['small-serial']['attempts'][0]['argv'])
 
         report, text = self.report()
         self.assertEqual(report['status'], 'incomplete')
         self.assertEqual(report['pending_arms'], ['small-shared', 'large-serial'])
+        self.assertNotIn('sealed_cases', report['protocol'])
+        self.assertNotIn('numeric_policy', report['protocol'])
+        self.assertNotIn('sealed_cases', report)
+        self.assertNotIn('numeric_policy', report)
         for needle in (str(Path.home()), SECRET, PROMPT, str(benchmark.REPO)):
             self.assertNotIn(needle, text)
         arm = {a['id']: a for a in report['arms']}
@@ -354,6 +363,16 @@ class DriverTest(unittest.TestCase):
         self.assertEqual(plan['aggregate_token_cap'], 2 * plan['budgets_per_arm']['tokens'])
         report, _ = self.report()
         self.assertEqual(report['protocol']['aggregate_token_cap'], plan['aggregate_token_cap'])
+
+    def test_retained_spada_is_not_reported_as_an_agent_speedup(self):
+        self.init({'2,3,2-serial': ['fallback'], '3,3,3-serial': ['ok']}, '--strategies', 'serial')
+        self.assertEqual(self.driver().run(set()), 0)
+        report, _ = self.report()
+        small = next(row for row in report['summary'] if row['arm'] == 'small-serial')
+        self.assertEqual(small['winner_median_cycles'], 900)
+        self.assertIsNone(small['median_speedup'])
+        self.assertFalse(small['speed_qualifying'])
+        self.assertIn('kept SpaDA', small['speed_label'])
 
     def test_selected_arms_with_live_results(self):
         self.init({'2,3,2-serial': ['ok'], '3,3,3-serial': ['ok']}, '--strategies', 'serial')

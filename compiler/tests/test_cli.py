@@ -1,10 +1,11 @@
-"""CLI policy: staging, budgets, endpoint selection, winner freezing and no fallback.
+"""CLI policy: staging, budgets, endpoint selection and kernel selection.
 
 No model, proof or simulator runs: the expensive collaborators are replaced
 by recorders so the controller's decisions can be checked deterministically.
 """
 
 import contextlib
+import hashlib
 import io
 import json
 import shutil
@@ -17,19 +18,28 @@ from unittest import mock
 
 from agentic import __main__ as cli
 from agentic import search
+from agentic.job import CompiledJob, FieldSpec, GridABI, ProofSpec
 from agentic.proof import digest
 
 IR = {'$node': 'Kernel', 'name': 'k'}
+SCRIPT = '(* λ *)\r\n  exact I.\r\n'
+SCRIPT_HASH = hashlib.sha256(SCRIPT.encode()).hexdigest()
 
 
-def candidate(root: Path, name: str, *, proved=True, validated=True, ir=IR, cycles=900) -> Path:
+def candidate(root: Path, name: str, *, proved=True, validated=True, ir=IR, cycles=900,
+              manual=False) -> Path:
     """Session archive layout: archive/<id>/{checked,submission}.json + evaluation/outcome.json."""
     path = root / name
     (path / 'evaluation').mkdir(parents=True)
     (path / 'checked.json').write_text(json.dumps(ir))
-    (path / 'submission.json').write_text('{"root": "main"}')
-    (path / 'evaluation' / 'outcome.json').write_text(json.dumps({
-        'proved': proved, 'validated': validated, 'cycles': cycles, 'ir_hash': digest(IR)}))
+    submission = {'root': 'main'}
+    outcome = {'proved': proved, 'validated': validated, 'cycles': cycles, 'ir_hash': digest(IR)}
+    if manual:
+        submission.update(format='agentic.submission.v2', proof=SCRIPT, proof_sha256=SCRIPT_HASH)
+        outcome['proof_sha256'] = SCRIPT_HASH
+        (path / 'evaluation' / 'proof.v').write_bytes(SCRIPT.encode())
+    (path / 'submission.json').write_text(json.dumps(submission))
+    (path / 'evaluation' / 'outcome.json').write_text(json.dumps(outcome))
     return path
 
 
@@ -64,6 +74,33 @@ class Grammar(unittest.TestCase):
     def test_parallel_strategies_need_workers(self):
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(cli.main(['search', '--strategy', 'shared', '--workers', '1']), 2)
+
+    def test_spec_and_spec_module_grammar_and_tile_rejection(self):
+        args = self.parse('search', '--spec', 'examples/PingDouble.v', '--spec-module', 'CustomSpec')
+        self.assertEqual(args.spec, Path('examples/PingDouble.v'))
+        self.assertEqual(args.spec_module, 'CustomSpec')
+        self.assertIsNone(args.tile)
+        spec_path, spec_mod, _, tile = cli._resolve_job_args(args)
+        self.assertEqual(spec_path, Path('examples/PingDouble.v').resolve())
+        self.assertEqual(spec_mod, 'CustomSpec')
+        self.assertIsNone(tile)
+        for cmd in ('search', 'compile', 'public'):
+            with self.subTest(cmd=cmd), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(cli.main([cmd, '--spec', 'foo.v', '--tile', '2,3,2']), 2)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(cli.main(['search', '--spec', 'foo.v', '--start', 'spada']), 2)
+
+    def test_compile_grammar(self):
+        args = self.parse('compile', '--spec', 'examples/PingDouble.v', '--spec-module', 'Spec',
+                          '--ir', 'k.json', '--proof', 'p.ltac', '--output', 'bundle', '--proof-only')
+        self.assertEqual(args.spec, Path('examples/PingDouble.v'))
+        self.assertEqual(args.spec_module, 'Spec')
+        self.assertEqual(args.ir, Path('k.json'))
+        self.assertEqual(args.proof, Path('p.ltac'))
+        self.assertEqual(args.output, Path('bundle'))
+        self.assertTrue(args.proof_only)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(cli.main(['compile', '--proof', 'p.ltac']), 2)
 
 
 class Staging(unittest.TestCase):
@@ -113,13 +150,56 @@ class Freeze(unittest.TestCase):
         self.addCleanup(lambda: (unlock(self.root), shutil.rmtree(self.root)))
 
     def test_frozen_copy_is_read_only_and_hashed(self):
-        record = cli.freeze(candidate(self.root, 'c1'), self.root / 'winner')
+        record = cli.freeze(candidate(self.root, 'c1', manual=True), self.root / 'winner')
+        self.assertEqual(record['proof_sha256'], SCRIPT_HASH)
+        self.assertEqual((self.root / 'winner' / 'proof.v').stat().st_mode & 0o777, 0o444)
         self.assertEqual(record['ir_hash'], digest(IR))
         with self.assertRaises(PermissionError):
             (self.root / 'winner' / 'checked.json').write_text('{}')
         # `validate` re-freezes an already frozen winner (flat layout).
         again = cli.freeze(self.root / 'winner', self.root / 'again')
         self.assertEqual(again['checked_sha256'], record['checked_sha256'])
+        self.assertEqual((self.root / 'again' / 'proof.v').read_bytes(), SCRIPT.encode())
+
+    def test_freeze_rejects_missing_or_conflicting_scripts(self):
+        for name in ('missing', 'changed', 'submission', 'outcome', 'record'):
+            with self.subTest(name=name):
+                path = candidate(self.root, name, manual=True)
+                script = path / 'evaluation' / 'proof.v'
+                if name == 'missing':
+                    script.unlink()
+                elif name == 'changed':
+                    script.write_bytes(SCRIPT.replace('\r\n', '\n').encode())
+                elif name == 'submission':
+                    (path / 'submission.json').write_text(json.dumps({
+                        'format': 'agentic.submission.v2', 'proof': 'auto.', 'proof_sha256': SCRIPT_HASH}))
+                elif name == 'outcome':
+                    outcome = path / 'evaluation' / 'outcome.json'
+                    data = json.loads(outcome.read_bytes())
+                    del data['proof_sha256']
+                    outcome.write_text(json.dumps(data))
+                else:
+                    (path / 'record.json').write_text('{"proof_sha256": null}')
+                with self.assertRaisesRegex(ValueError, 'proof'):
+                    cli.freeze(path, self.root / 'winner')
+
+    def test_standalone_winner_replay_requires_original_proof(self):
+        source = candidate(self.root, 'qualified', manual=True) / 'evaluation'
+        (source / 'checked.json').write_text(json.dumps(IR))
+        winner = self.root / 'winner'
+        cli.freeze(source, winner)
+        with mock.patch.object(cli, 'WORK', self.root), \
+                mock.patch.object(cli, '_prepare', return_value=self.root / 'model'), \
+                mock.patch('agentic.evaluate.certify', return_value=IR) as certify, \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            work = self.root / 'fresh'
+            self.assertEqual(cli.main(['replay', str(winner), '--proof-only', '--work', str(work)]), 0)
+            self.assertEqual(certify.call_args.kwargs['proof'], SCRIPT)
+            self.assertEqual((work / 'replay' / 'proof.v').read_bytes(), SCRIPT.encode())
+            unlock(winner)
+            (winner / 'proof.v').unlink()
+            self.assertEqual(cli.main(['replay', str(winner / 'checked.json'), '--proof-only']), 2)
+            certify.assert_called_once()
 
     def test_refuses_unmeasured_or_tampered(self):
         for name, kwargs in (('unproved', {'proved': False}), ('unvalidated', {'validated': False}),
@@ -137,13 +217,18 @@ class Verdict(unittest.TestCase):
     def test_speedup_only_with_matched_claim(self):
         winner = {'path': 'w'}
         report = {'claim': 'candidate_unqualified', 'median_speedup': 2.0,
-                  'implementations': {'candidate': {'status': 'target_mismatch'}}}
+                  'implementations': {'candidate': {'status': 'simulation_failed'}}}
         text, speedup = cli.verdict(winner, report)
         self.assertIsNone(speedup)
-        self.assertIn('target_mismatch', text)
+        self.assertIn('simulation_failed', text)
         text, speedup = cli.verdict(winner, {'claim': 'loss', 'fastest_compatible': 'b',
                                              'median_speedup': 0.8, 'implementations': {}})
         self.assertEqual((text, speedup), ('loss to b', 0.8))
+
+    def test_verified_claim_for_reference_free_job(self):
+        winner = {'path': 'w'}
+        report = {'claim': 'verified', 'implementations': {'candidate': {'cycles': 400}}}
+        self.assertEqual(cli.verdict(winner, report), ('verified (no reference baseline)', None))
 
 
 class Redaction(unittest.TestCase):
@@ -160,10 +245,10 @@ class Redaction(unittest.TestCase):
 class SearchCommand(unittest.TestCase):
     """End-to-end controller flow with recorded collaborators."""
 
-    def run_cli(self, outcome, *argv):
+    def run_cli(self, outcome, *argv, optimize=False, result='win'):
         compares, campaigns = [], []
 
-        def prepare(directory):
+        def prepare(directory, spec):
             (directory / 'model').mkdir(parents=True)
             (directory / 'api').mkdir()
             (directory / 'model.json').write_text('{}')
@@ -172,9 +257,12 @@ class SearchCommand(unittest.TestCase):
         class Campaign:
             tools = []
 
-            def __init__(self, arm, shape, feedback):
-                self.arm, self.best_path = arm, None
+            def __init__(self, arm, job, feedback):
+                self.arm, self.job, self.best_path = arm, job, None
                 campaigns.append(self)
+
+            def install_seed(self, **seed):
+                (self.arm / 'archive' / 'spada').mkdir(parents=True)
 
             def __call__(self, worker, reserve, shared):
                 raise AssertionError('not called by the fake search')
@@ -190,9 +278,8 @@ class SearchCommand(unittest.TestCase):
             self.assertLessEqual(kwargs['tokens'], 500_000)
             return outcome(campaign, kwargs)
 
-        def compare(lib, directory, shape, winner, repeats, *, proof_only=False, cases=None):
+        def compare(lib, directory, job, winner, repeats, *, proof_only=False):
             compares.append(winner)
-            self.cases.append(cases)
             implementations = {'cached-split': {'status': 'qualified', 'proved': True,
                                                 'validated': True, 'cycles': 1000, 'samples': [1000]}}
             claim = 'no_candidate'
@@ -200,25 +287,82 @@ class SearchCommand(unittest.TestCase):
                 implementations['candidate'] = {'status': 'qualified', 'proved': True,
                                                 'validated': True, 'cycles': 500, 'samples': [500]}
                 claim = 'win'
-            return {'claim': claim, 'fastest_compatible': 'cached-split', 'median_speedup':
-                    2.0 if winner else None, 'implementations': implementations, 'cases': []}
+            base = 'cached-split'
+            if optimize:
+                if winner is not None:
+                    claim = result
+                if result == 'no_compatible_reference':
+                    base = None
+                    implementations['cached-split']['validated'] = False
+                if result == 'candidate_unqualified':
+                    implementations['candidate'].update(status='simulation_failed', validated=False)
+                for label, entry in implementations.items():
+                    dest = directory / label
+                    dest.mkdir(parents=True)
+                    ir = IR if label == 'candidate' else {**IR, 'name': label}
+                    (dest / 'checked.json').write_text(json.dumps(ir))
+                    (dest / 'outcome.json').write_text(json.dumps({**entry, 'ir_hash': digest(ir)}))
+            return {'claim': claim, 'fastest_compatible': base, 'median_speedup':
+                    2.0 if winner else None, 'implementations': implementations}
 
         session = ModuleType('agentic.session')
-        session.Campaign, session.prompt = Campaign, lambda shape, feedback: 'system'
-        evaluate = ModuleType('agentic.evaluate')
-        evaluate.compare = compare
-        evaluate.sealed_cases = lambda: ('fast', 'special', f'random:{len(self.cases)}')
-        self.cases = []
+        session.Campaign, session.prompt = Campaign, lambda job, feedback, optimize: 'system'
         work = cli.WORK / f'test-cli-{next(tempfile._get_candidate_names())}'
         self.addCleanup(lambda: work.exists() and (unlock(work), shutil.rmtree(work)))
         out = io.StringIO()
-        with mock.patch.dict(sys.modules, {'agentic.session': session, 'agentic.evaluate': evaluate}), \
+        with mock.patch.dict(sys.modules, {'agentic.session': session}), \
+                mock.patch('agentic.evaluate.compare', compare), \
                 mock.patch('agentic.proof.prepare', prepare), mock.patch.object(search, 'search', fake_search), \
+                mock.patch('agentic.evaluate.prepare_seed', return_value={'label': 'baseline-split'}), \
                 mock.patch.dict('os.environ', {'CLOUDFLARE_ACCOUNT_ID': 'abc123'}, clear=True), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-            status = cli.main(['search', '--work', str(work), '--transport', 'cf', *argv])
+            mode = [] if optimize else ['--start', 'cold']
+            status = cli.main(['search', '--work', str(work), '--transport', 'cf', *mode, *argv])
         manifest = json.loads((work / 'manifest.json').read_text())
         return status, manifest, compares, campaigns, out.getvalue()
+
+    def test_only_a_fresh_win_replaces_spada(self):
+        def outcome(campaign, kwargs):
+            campaign.best_path = candidate(campaign.arm / 'archive', 'c1', cycles=1)
+            return {'stop_reason': 'tokens'}
+
+        for result in ('win', 'tie', 'loss', 'insufficient_samples', 'candidate_unqualified',
+                       'unmatched_protocol', 'identical_reference', 'no_compatible_reference'):
+            with self.subTest(result=result):
+                status, manifest, compares, _, _ = self.run_cli(outcome, optimize=True, result=result)
+                step = manifest['steps']['serial']
+                self.assertEqual(compares[0].name, 'challenger')
+                self.assertEqual(step['report']['claim'], result)
+                if result == 'no_compatible_reference':
+                    self.assertEqual(status, 1)
+                    self.assertIsNone(step['winner'])
+                    self.assertFalse((compares[0].parent / 'winner').exists())
+                    continue
+                self.assertEqual(status, 0)
+                winner = Path(step['winner']['path'])
+                ir = json.loads((winner / 'checked.json').read_text())
+                self.assertEqual(ir['name'], 'k' if result == 'win' else 'cached-split')
+                self.assertEqual(step['speedup'], 2.0 if result == 'win' else None)
+
+    def test_tampered_challenger_is_reported_and_never_displaces_spada(self):
+        def outcome(campaign, kwargs):
+            campaign.best_path = candidate(campaign.arm / 'archive', 'c1', ir={**IR, 'name': 'other'})
+            return {'stop_reason': 'tokens'}
+
+        status, manifest, compares, _, _ = self.run_cli(outcome, optimize=True)
+        self.assertEqual((status, compares), (1, [None]))
+        step = manifest['steps']['serial']
+        self.assertIn('hash', step['freeze_error'])
+        self.assertEqual(step['winner']['implementation'], 'cached-split')
+
+    def test_no_rewrite_keeps_fastest_fresh_reference_not_initial_seed(self):
+        status, manifest, compares, _, _ = self.run_cli(lambda c, k: {'stop_reason': 'tokens'},
+                                                       optimize=True)
+        self.assertEqual((status, compares), (0, [None]))
+        self.assertEqual(manifest['steps']['seed']['parent'], 'baseline-split')
+        step = manifest['steps']['serial']
+        self.assertEqual(step['winner']['implementation'], 'cached-split')
+        self.assertIsNone(step['speedup'])
 
     def test_no_winner_still_validates_baselines_without_fallback(self):
         status, manifest, compares, _, out = self.run_cli(lambda c, k: {'stop_reason': 'tokens'})
@@ -246,16 +390,11 @@ class SearchCommand(unittest.TestCase):
         self.assertFalse(manifest['ok'])
 
     def test_freeze_failure_is_not_reported_as_no_candidate(self):
-        from agentic.oracle import FINAL_CASES
-        sealed = cli.WORK / f'test-cli-cases-{next(tempfile._get_candidate_names())}.json'
-        sealed.write_text(json.dumps(list(FINAL_CASES)))
-        self.addCleanup(sealed.unlink)
-
         def outcome(campaign, kwargs):
             campaign.best_path = candidate(campaign.arm / 'archive', 'c8', validated=False)
             return {'stop_reason': 'model_stop'}
 
-        status, manifest, compares, _, out = self.run_cli(outcome, '--cases', str(sealed))
+        status, manifest, compares, _, out = self.run_cli(outcome)
         self.assertEqual((status, compares), (1, []))
         step = manifest['steps']['serial']
         self.assertIn('not proved and measured', step['freeze_error'])
@@ -276,43 +415,38 @@ class SearchCommand(unittest.TestCase):
                                                 ('independent', 3, 1000, 2, 60.0),
                                                 ('shared', 3, 1000, 2, 60.0)])
         self.assertEqual(len({s[5] for s in seen}), 3)
-        # One sealed case set, drawn once, validates every arm.
-        self.assertEqual(self.cases, [('fast', 'special', 'random:0')] * 3)
-
-    def test_cases_file_is_used_verbatim(self):
-        from agentic.oracle import FINAL_CASES
-        sealed = cli.WORK / f'test-cli-cases-{next(tempfile._get_candidate_names())}.json'
-        sealed.write_text(json.dumps([*FINAL_CASES, 'bits:9']))
-        self.addCleanup(sealed.unlink)
-        _, manifest, _, _, _ = self.run_cli(lambda c, k: {}, '--cases', str(sealed))
-        self.assertEqual(self.cases, [(*FINAL_CASES, 'bits:9')])
-        self.assertEqual(manifest['steps']['cases']['origin'], str(sealed.resolve()))
-
-    def test_bad_cases_rejected_before_prepare_and_search(self):
-        from agentic.oracle import FINAL_CASES
-        sealed = cli.WORK / f'test-cli-cases-{next(tempfile._get_candidate_names())}.json'
-        self.addCleanup(sealed.unlink)
-        called = []
-        for content in (FINAL_CASES[:-1], (*FINAL_CASES, 'fast'), (*FINAL_CASES, 'bogus'),
-                        (*FINAL_CASES, 'random:01')):
-            sealed.write_text(json.dumps(list(content)))
-            with mock.patch('agentic.proof.prepare', lambda d: called.append(d)), \
-                    mock.patch.object(search, 'search', lambda **k: called.append(k)), \
-                    contextlib.redirect_stderr(io.StringIO()):
-                self.assertEqual(cli.main(['search', '--work', str(cli.WORK / 'never'),
-                                           '--cases', str(sealed)]), 2)
-            self.assertEqual(called, [])
-            self.assertFalse((cli.WORK / 'never').exists())
 
 
 class ValidateCommand(unittest.TestCase):
     """`validate` re-selects the winner with the real session ranking and never calls a model."""
 
+    def test_revalidation_uses_challenger_not_retained_baseline(self):
+        arm = Path(tempfile.mkdtemp(dir=cli.WORK, prefix='test-cli-arm-'))
+        self.addCleanup(lambda: (unlock(arm), shutil.rmtree(arm)))
+        candidate(arm, 'winner', cycles=900)
+        candidate(arm, 'challenger', cycles=950)
+        work = cli.WORK / f'test-cli-validate-{next(tempfile._get_candidate_names())}'
+        self.addCleanup(lambda: (unlock(work), shutil.rmtree(work)))
+        seen = []
+
+        def compare(lib, directory, job, winner, repeats, *, proof_only=False):
+            seen.append(json.loads((winner / 'outcome.json').read_text())['cycles'])
+            candidate(directory, 'cached-split', cycles=880)
+            return {'claim': 'loss', 'fastest_compatible': 'cached-split', 'median_speedup': 0.9,
+                    'implementations': {'cached-split': {'cycles': 880}}}
+
+        with mock.patch('agentic.evaluate.compare', compare), \
+                mock.patch.object(cli, '_prepare', return_value=work / 'model'), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            status = cli.main(['validate', str(arm), '--work', str(work)])
+        self.assertEqual((status, seen), (0, [950]))
+        self.assertEqual(json.loads((work / 'winner' / 'outcome.json').read_text())['cycles'], 880)
+
     def test_fastest_eligible_archive_entry_is_frozen(self):
         from agentic import session
         arm = Path(tempfile.mkdtemp(dir=cli.WORK, prefix='test-cli-arm-'))
         self.addCleanup(shutil.rmtree, arm)
-        records = (('c1', 'measured', 900), ('c2', 'measured', 700), ('c3', 'target_mismatch', 10))
+        records = (('c1', 'measured', 900), ('c2', 'measured', 700), ('c3', 'simulation_failed', 10))
         for seq, (cid, status, cycles) in enumerate(records):
             path = candidate(arm / 'archive', cid, cycles=cycles, validated=status == 'measured')
             (path / 'record.json').write_text(json.dumps({
@@ -323,12 +457,12 @@ class ValidateCommand(unittest.TestCase):
         self.addCleanup(lambda: work.exists() and (unlock(work), shutil.rmtree(work)))
         seen = []
 
-        def compare(lib, directory, shape, winner, repeats, *, proof_only=False, cases=None):
+        def compare(lib, directory, job, winner, repeats, *, proof_only=False):
             seen.append(json.loads((winner / 'outcome.json').read_text())['cycles'])
             return {'claim': 'loss', 'fastest_compatible': 'cached-split', 'median_speedup': 0.5,
-                    'cases': list(cases), 'implementations': {}}
+                    'implementations': {}}
 
-        def prepare(directory):
+        def prepare(directory, spec):
             (directory / 'model').mkdir()
             (directory / 'model.json').write_text('{}')
             return directory / 'model'
@@ -340,6 +474,115 @@ class ValidateCommand(unittest.TestCase):
         manifest = json.loads((work / 'manifest.json').read_text())
         self.assertEqual(manifest['steps']['arm']['verdict'], 'loss to cached-split')
         self.assertEqual(manifest['steps']['arm']['winner']['source'], str(arm / 'archive' / 'c2'))
+
+
+class CompileCommand(unittest.TestCase):
+    """`compile` direct mode emits standalone program bundles for any Rocq spec."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix='test-cli-compile-'))
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.spec_file = self.root / 'PingDouble.v'
+        self.spec_file.write_text('(* BEGIN PUBLIC CONTRACT *)\nDefinition spec := True.\n(* END PUBLIC CONTRACT *)\n')
+        self.ir_file = self.root / 'ping.json'
+        self.ir_file.write_text(json.dumps(IR))
+        self.proof_file = self.root / 'ping.ltac'
+        self.proof_file.write_text(SCRIPT)
+        self.job = CompiledJob(
+            name='PingDouble',
+            abi=GridABI(
+                width=2, height=1,
+                fields=(FieldSpec('u', 4, 'f32', 'input', False),
+                        FieldSpec('v', 4, 'f32', 'output', False)),
+            ),
+            proof=ProofSpec(
+                spec_file=self.spec_file,
+                spec_module='PingDouble',
+                goal_expr='PingDouble.Spec.valid candidate schedule',
+                header='From SpatialCSL Require Import SpadaIR PingDouble.\n',
+            ),
+            contract_file=self.spec_file,
+            source_files=(self.spec_file,),
+            params={'spec': 'PingDouble.v', 'module': 'Spec'},
+        )
+
+    def _run_direct(self, *, proof_only: bool = False):
+        work = cli.WORK / f'test-cli-compile-{next(tempfile._get_candidate_names())}'
+        self.addCleanup(lambda: work.exists() and (unlock(work), shutil.rmtree(work)))
+        output = self.root / f'bundle-{"proof" if proof_only else "full"}'
+
+        def fake_prepare_rocq_spec(directory, spec, *, spec_module='Spec'):
+            self.assertEqual(spec, self.spec_file.resolve())
+            self.assertEqual(spec_module, 'Spec')
+            (directory / 'model').mkdir(parents=True)
+            (directory / 'model.json').write_text('{}')
+            return directory / 'model', self.job
+
+        def fake_evaluate(lib, path, ir, job, reserve, *, proof=None, proof_only=False, fast_profile=True):
+            self.assertEqual(ir, IR)
+            self.assertEqual(job, self.job)
+            self.assertEqual(proof, SCRIPT)
+            path.mkdir(parents=True)
+            (path / 'checked.json').write_text(json.dumps(IR))
+            (path / 'proof').mkdir()
+            (path / 'proof' / 'evidence.json').write_text(json.dumps({'job': job.name, 'ir_sha256': digest(IR)}))
+            (path / 'proof.v').write_bytes(proof.encode())
+            if proof_only:
+                return {'status': 'proved', 'proved': True, 'validated': False, 'cycles': None, 'ir_hash': digest(IR)}
+            device = path / 'device'
+            (device / 'out').mkdir(parents=True)
+            (device / 'layout.csl').write_text('// layout')
+            (device / 'code_0_0.csl').write_text('// pe')
+            (device / 'out' / 'out.json').write_text('{}')
+            (device / 'build.json').write_text(json.dumps({'abi': job.abi.to_dict()}))
+            (path / 'run.json').write_text(json.dumps({'ok': True, 'cycles': 420}))
+            reserve()
+            return {'status': 'measured', 'proved': True, 'validated': True, 'cycles': 420, 'ir_hash': digest(IR)}
+
+        argv = ['compile', '--spec', str(self.spec_file), '--ir', str(self.ir_file),
+                '--proof', str(self.proof_file), '--output', str(output), '--work', str(work)]
+        if proof_only:
+            argv.append('--proof-only')
+        with mock.patch.object(cli, 'prepare_rocq_spec', fake_prepare_rocq_spec), \
+                mock.patch('agentic.evaluate.evaluate', fake_evaluate), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            status = cli.main(argv)
+        manifest = json.loads((work / 'manifest.json').read_text())
+        return status, output, manifest
+
+    def test_direct_compile_emits_bundle_from_spec_ir_and_proof(self):
+        status, output, manifest = self._run_direct(proof_only=False)
+        self.assertEqual(status, 0)
+        self.assertTrue(manifest['ok'])
+        self.assertEqual(manifest['settings']['mode'], 'direct')
+        self.assertEqual(json.loads((output / 'ir.json').read_text()), IR)
+        self.assertEqual(json.loads((output / 'abi.json').read_text()), self.job.abi.to_dict())
+        self.assertEqual(json.loads((output / 'evidence.json').read_text())['job'], 'PingDouble')
+        self.assertEqual((output / 'proof.v').read_bytes(), SCRIPT.encode())
+        self.assertEqual((output / 'layout.csl').read_text(), '// layout')
+        self.assertEqual((output / 'code_0_0.csl').read_text(), '// pe')
+        self.assertTrue((output / 'out' / 'out.json').is_file())
+        self.assertTrue((output / 'build.json').is_file())
+        self.assertTrue((output / 'run.json').is_file())
+        for name in ('ir.json', 'abi.json', 'evidence.json', 'proof.v', 'layout.csl', 'out/'):
+            self.assertIn(name, manifest['steps']['bundle']['files'])
+
+    def test_direct_compile_proof_only_omits_device_artifacts(self):
+        status, output, manifest = self._run_direct(proof_only=True)
+        self.assertEqual(status, 0)
+        self.assertTrue(manifest['ok'])
+        for name in ('ir.json', 'abi.json', 'evidence.json', 'proof.v'):
+            self.assertTrue((output / name).is_file(), name)
+        self.assertFalse((output / 'layout.csl').exists())
+        self.assertFalse((output / 'out').exists())
+
+    def test_compile_rejects_existing_output_directory(self):
+        existing = self.root / 'already-exists'
+        existing.mkdir()
+        with contextlib.redirect_stderr(io.StringIO()):
+            status = cli.main(['compile', '--spec', str(self.spec_file), '--ir', str(self.ir_file),
+                               '--output', str(existing)])
+        self.assertEqual(status, 2)
 
 
 if __name__ == '__main__':

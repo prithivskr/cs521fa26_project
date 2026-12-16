@@ -2,10 +2,10 @@
  "schema": "spada-bench/1",
  "status": "complete",
  "pending_arms": [],
- "generated": "2026-12-16T11:31:51+00:00",
+ "generated": "2026-12-16T11:34:18+00:00",
  "question": "Proof-gated synthesis of the 2x2-PE split-rounding f32 matmul: serial vs independent vs shared-archive search under equal per-arm caps.",
  "protocol": {
-  "plan_sha256": "8490ef94ce2913e52932a12f86872c99fb5cfe2962b4ce58de2a1033a3c076e2",
+  "plan_sha256": "25ee5052305116ce996b7f0e02606743d86025de02a0df986ab468955915be69",
   "workloads": {
    "small": {
     "tile": [
@@ -87,7 +87,34 @@
    "launches": 50,
    "seconds": 7200.0
   },
-  "aggregate_token_cap": 1500000,
+  "aggregate_token_cap": 3000000,
+  "plan_extensions": [
+   {
+    "time": "2026-12-16T11:18:08+00:00",
+    "large": {
+     "tile": [
+      6,
+      6,
+      6
+     ],
+     "kind": "weak_signal",
+     "global_mkn": [
+      12,
+      12,
+      12
+     ]
+    },
+    "old_sha256": "3d075df062002ebc03a69ad1527a79c9227e7e7d947e8984fc84cfe1db6a691e",
+    "new_sha256": "25ee5052305116ce996b7f0e02606743d86025de02a0df986ab468955915be69",
+    "note": "aggregate_token_cap corrected 1500000 -> 3000000 after extend added 3 large arms; actual spend 2,914,502 <= 3,000,000",
+    "cap_correction": {
+     "from": 1500000,
+     "to": 3000000,
+     "time": "2026-12-16T11:34:18+00:00",
+     "reason": "extend recomputes aggregate cap = tokens * arms; no spend exceeded 3M"
+    }
+   }
+  ],
   "feedback": "deep",
   "validation_repeats": 5,
   "model_settings": {

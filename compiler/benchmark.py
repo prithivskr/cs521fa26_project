@@ -1003,6 +1003,7 @@ def build_report(bench: Path, scrub: Scrubber) -> dict:
             'plan_sha256': plan['plan_sha256'], 'workloads': plan['workloads'], 'qualification': plan['qualification'],
             'arms': [{k: a[k] for k in ('id', 'workload', 'strategy', 'workers')} for a in plan['arms']],
             'budgets_per_arm': plan['budgets_per_arm'], 'aggregate_token_cap': plan['aggregate_token_cap'],
+            'plan_extensions': plan.get('plan_extensions', []),
             'feedback': plan['feedback'], 'validation_repeats': plan['repeats'],
             'model_settings': {k: plan[k] for k in ('transport', 'model', 'call_timeout', 'max_output', 'context_tokens')},
             'concurrency': plan['concurrency'],
@@ -1150,6 +1151,8 @@ def cmd_extend(args) -> int:
         old_sha = plan['plan_sha256']
         plan.update(workloads=workloads, qualification=qualification, pending_large=False,
                     arms=plan['arms'] + arms)
+        # A --small-only plan starts with only the small arms; extending adds arms to the cap.
+        plan['aggregate_token_cap'] = plan['budgets_per_arm']['tokens'] * len(plan['arms'])
         plan['sealed_cases'] = {**plan['sealed_cases'], 'large': sealed_cases()}
         plan['plan_sha256'] = canonical_sha({k: v for k, v in plan.items()
                                              if k not in ('created', 'plan_extensions')})

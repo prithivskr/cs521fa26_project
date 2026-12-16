@@ -350,6 +350,10 @@ class DriverTest(unittest.TestCase):
         self.assertEqual(report['status'], 'complete')
         self.assertEqual(len(self.state()['arms']['small-serial']['attempts']), 1)
         self.assertEqual(self.state()['arms']['large-serial']['status'], 'complete')
+        plan = json.loads((self.bench / 'plan.json').read_text())
+        self.assertEqual(plan['aggregate_token_cap'], 2 * plan['budgets_per_arm']['tokens'])
+        report, _ = self.report()
+        self.assertEqual(report['protocol']['aggregate_token_cap'], plan['aggregate_token_cap'])
 
     def test_selected_arms_with_live_results(self):
         self.init({'2,3,2-serial': ['ok'], '3,3,3-serial': ['ok']}, '--strategies', 'serial')

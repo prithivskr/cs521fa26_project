@@ -99,6 +99,24 @@ class Grammar(unittest.TestCase):
         self.assertEqual(args.proof, Path('p.ltac'))
         self.assertEqual(args.output, Path('bundle'))
         self.assertTrue(args.proof_only)
+        self.assertEqual(args.repeats, 1)
+
+        pos = self.parse('compile', 'MySpec.v', '--tokens', '1000000',
+                         '--launches', '100', '--seconds', '14400', '-o', 'out_dir')
+        self.assertEqual(pos.spec_file, Path('MySpec.v'))
+        self.assertEqual((pos.tokens, pos.launches, pos.seconds), (1_000_000, 100, 14400.0))
+        spec, mod, _, _ = cli._resolve_job_args(pos)
+        self.assertEqual((spec, mod), (Path('MySpec.v').resolve(), 'Spec'))
+
+        both = self.parse('compile', 'A.v', '--spec', 'B.v')
+        with self.assertRaises(cli.Usage):
+            cli._resolve_job_args(both)
+
+        with mock.patch.dict('os.environ', {'SPADA_TOKENS': '123456', 'SPADA_LAUNCHES': '7',
+                                            'SPADA_SECONDS': '900'}):
+            env_args = self.parse('compile', 'MySpec.v')
+        self.assertEqual((env_args.tokens, env_args.launches, env_args.seconds), (123456, 7, 900.0))
+
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(cli.main(['compile', '--proof', 'p.ltac']), 2)
 
@@ -257,8 +275,8 @@ class SearchCommand(unittest.TestCase):
         class Campaign:
             tools = []
 
-            def __init__(self, arm, job, feedback):
-                self.arm, self.job, self.best_path = arm, job, None
+            def __init__(self, arm, job, feedback, *, proof_only=False):
+                self.arm, self.job, self.best_path, self.proof_only = arm, job, None, proof_only
                 campaigns.append(self)
 
             def install_seed(self, **seed):
@@ -583,6 +601,50 @@ class CompileCommand(unittest.TestCase):
             status = cli.main(['compile', '--spec', str(self.spec_file), '--ir', str(self.ir_file),
                                '--output', str(existing)])
         self.assertEqual(status, 2)
+
+    def test_synthesize_compile_proof_only_with_positional_spec(self):
+        work = self.root / 'synth-work'
+        output = self.root / 'synth-out'
+
+        def fake_prepare_rocq_spec(directory, spec, *, spec_module='Spec'):
+            self.assertEqual(spec, self.spec_file.resolve())
+            (directory / 'model').mkdir(parents=True)
+            (directory / 'api').mkdir(parents=True)
+            (directory / 'model.json').write_text('{}')
+            return directory / 'model', self.job
+
+        async def fake_search_arm(args, job, strategy, arm, model, seed, *, proof_only=False):
+            self.assertTrue(proof_only)
+            cand = candidate(arm / 'archive', 'w0.0', proved=True, validated=False, cycles=None, manual=True)
+            return {'stop_reason': 'model_stop', 'stats': {'tokens': {'used': 500, 'limit': args.tokens},
+                                                           'launches': {'used': 0, 'limit': args.launches}}}, cand, {}
+
+        def fake_compare(lib, directory, job, winner, repeats, *, proof_only=False):
+            self.assertTrue(proof_only)
+            self.assertIsNotNone(winner)
+            cand_dir = directory / 'candidate'
+            (cand_dir / 'proof').mkdir(parents=True)
+            (cand_dir / 'checked.json').write_text(json.dumps(IR))
+            (cand_dir / 'proof' / 'evidence.json').write_text(json.dumps({'job': job.name}))
+            (cand_dir / 'proof.v').write_bytes(SCRIPT.encode())
+            return {'claim': 'proof_only', 'implementations': {'candidate': {'status': 'proved', 'proved': True,
+                                                                             'validated': False, 'cycles': None}}}
+
+        with mock.patch.object(cli, 'WORK', self.root), \
+                mock.patch.object(cli, 'prepare_rocq_spec', fake_prepare_rocq_spec), \
+                mock.patch.object(cli, 'endpoint', return_value={'transport': 'openai', 'cf_cli': False,
+                                                                 'model': 'gpt-test', 'host': 'https://api.example/v1'}), \
+                mock.patch.object(cli, '_search_arm', fake_search_arm), \
+                mock.patch('agentic.evaluate.compare', fake_compare), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            status = cli.main(['compile', str(self.spec_file), '--proof-only',
+                               '--tokens', '100000', '--launches', '0', '--seconds', '300',
+                               '-o', str(output), '--work', str(work)])
+        self.assertEqual(status, 0)
+        self.assertEqual(json.loads((output / 'ir.json').read_text()), IR)
+        self.assertEqual(json.loads((output / 'abi.json').read_text()), self.job.abi.to_dict())
+        self.assertEqual((output / 'proof.v').read_bytes(), SCRIPT.encode())
+        self.assertFalse((output / 'layout.csl').exists())
 
 
 if __name__ == '__main__':

@@ -25,12 +25,17 @@ cd compiler
 Compiling a standalone Rocq specification (no problem-specific Python code), or running a model-driven optimization on the default Matmul job, followed by model-free commands:
 
 ```bash
-export CLOUDFLARE_ACCOUNT_ID=...   # see "Model endpoint"
-# Compile any standalone Rocq JOB_SPEC:
-./run compile --spec examples/PingDouble.v --tokens 49000 --launches 4 --seconds 1800
+# Point at any OpenAI-compatible endpoint (works from repo root or compiler/):
+export OPENAI_BASE_URL="https://api.example.com/v1"
+export OPENAI_API_KEY="sk-..."
+export OPENAI_MODEL="your-model-id"          # optional: OPENAI_REASONING_EFFORT=low|medium|high|none
+
+# Compile any standalone Rocq JOB_SPEC with explicit job bounds:
+./compiler/run compile compiler/examples/PingDouble.v \
+  --tokens 200000 --launches 10 --seconds 1800 -o ./ping_out
 
 # Or optimize the default Matmul job:
-./run search --strategy serial --tokens 49000 --launches 4 --seconds 1800
+./compiler/run search --strategy serial --tokens 49000 --launches 4 --seconds 1800
 arm=.work/search-20261216T090000-abcd/arms/serial   # the evidence directory search printed
 ls "$arm/archive"                                    # spada plus proposed rewrites
 id=spada                                             # or an agent candidate, e.g. w0.1
@@ -49,7 +54,7 @@ Job selection is uniform across `public`, `search`, `replay`, `diagnose`, `valid
 
 | Command | Model | SDK | What it does |
 | --- | --- | --- | --- |
-| `compile --spec PATH [--spec-module Spec] [search options]` | yes | yes | Compile a standalone Rocq `JOB_SPEC` file end to end (always `--start cold`, no references required) and validate the proved output. |
+| `compile [SPEC.v] [-o DIR] [bounds/options]` | yes | unless `--proof-only` | Compile a standalone Rocq `JOB_SPEC` file end to end into a Cerebras program bundle (`ir.json`, `abi.json`, `proof.v`, `evidence.json`, `*.csl`, `out/`). Bounds via `--tokens`, `--launches`, `--seconds` (or `SPADA_TOKENS`, `SPADA_LAUNCHES`, `SPADA_SECONDS`). |
 | `public [--spec PATH] [--start spada\|cold] [--feedback F]` | no | no | Print the system prompt and native tool schemas exactly as sent. No staging. |
 | `controls` | no | no | Build the frozen Matmul model, then run the Matmul proof controls. Writes `controls.json`. |
 | `calibrate [--repeats N] [--proof-only]` | no | unless `--proof-only` | Controls, then prove, build and validate both private Matmul references. Writes `references/report.json`. |

@@ -568,6 +568,27 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(e.model, '@cf/x')
         self.assertIsNotNone(e.request_bytes)
 
+    def test_openai_reasoning_effort_override(self):
+        seen = []
+
+        class FakeCompletions:
+            async def create(self, **kwargs):
+                seen.append(kwargs)
+                return completion(content='ok')
+
+        class FakeClient:
+            chat = type('Chat', (), {'completions': FakeCompletions()})()
+
+        import asyncio
+        ep_default = S.openai_endpoint(FakeClient(), 'gpt-4o', 'custom')
+        ep_high = S.openai_endpoint(FakeClient(), 'gpt-4o', 'custom', reasoning_effort='high')
+        ep_off = S.openai_endpoint(FakeClient(), '@cf/zai-org/glm-5.3', 'cf', reasoning_effort='none')
+        for ep in (ep_default, ep_high, ep_off):
+            asyncio.run(ep.call(messages=[], tools=[], tool_choice='auto', max_tokens=64, timeout=5))
+        self.assertNotIn('reasoning_effort', seen[0])
+        self.assertEqual(seen[1].get('reasoning_effort'), 'high')
+        self.assertNotIn('reasoning_effort', seen[2])
+
     def test_scrubbed_environ(self):
         env = {'PATH': '/bin', 'OPENAI_API_KEY': 'k', 'CLOUDFLARE_API_TOKEN': 't', 'OPENAI_BASE_URL': 'u',
                'GITHUB_TOKEN': 'g', 'HOME': '/h'}

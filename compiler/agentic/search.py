@@ -86,9 +86,14 @@ def _url_label(url: str) -> str:
     return f'{part.scheme}://{host}{port}{part.path}'
 
 
-def openai_endpoint(client, model: str, label: str, secrets: tuple[str, ...] = ()) -> Endpoint:
+def openai_endpoint(client, model: str, label: str, secrets: tuple[str, ...] = (),
+                    *, reasoning_effort: str | None = None) -> Endpoint:
     """Wrap an `openai.AsyncOpenAI`-compatible client."""
-    extra = {'reasoning_effort': 'low'} if model.endswith('zai-org/glm-5.3') else {}
+    if reasoning_effort is not None:
+        effort = reasoning_effort.strip()
+        extra = {} if not effort or effort.lower() in ('none', 'off') else {'reasoning_effort': effort}
+    else:
+        extra = {'reasoning_effort': 'low'} if model.endswith('zai-org/glm-5.3') else {}
 
     async def call(*, messages, tools, tool_choice, max_tokens, timeout):
         return await client.chat.completions.create(
@@ -143,7 +148,8 @@ def endpoint_from_environ(*, cf_cli: bool = False, model: str | None = None, env
             raise ValueError('set CLOUDFLARE_API_TOKEN or OPENAI_API_KEY for the Workers AI endpoint')
     from openai import AsyncOpenAI
     client = AsyncOpenAI(api_key=key, base_url=base, max_retries=max_retries)
-    return openai_endpoint(client, model, label, secrets)
+    return openai_endpoint(client, model, label, secrets,
+                           reasoning_effort=env.get('OPENAI_REASONING_EFFORT'))
 
 
 def scrubbed_environ(environ=None) -> dict[str, str]:

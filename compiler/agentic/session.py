@@ -506,7 +506,9 @@ def _compact(value):
     return value
 
 
-def _eligible(record: dict) -> bool:
+def _eligible(record: dict, *, proof_only: bool = False) -> bool:
+    if proof_only:
+        return record.get('proved') is True and record.get('status') in ('proved', 'measured')
     cycles = record.get('cycles')
     return (record.get('status') == 'measured' and record.get('proved') is True
             and record.get('validated') is True and type(cycles) is int and cycles > 0)
@@ -524,15 +526,21 @@ def _load(archive: Path) -> list[dict]:
     return sorted(records, key=lambda r: (r['submitted_seconds'], r['id']))
 
 
-def _fastest(records, *, agents_only: bool = False) -> dict | None:
-    ranked = (r for r in records if (not agents_only or r['id'] != _SEED) and _eligible(r))
-    return min(ranked, key=lambda r: r['cycles'], default=None)  # earliest wins ties
+def _fastest(records, *, agents_only: bool = False, proof_only: bool = False) -> dict | None:
+    ranked = [r for r in records if (not agents_only or r['id'] != _SEED)
+              and _eligible(r, proof_only=proof_only)]
+    if not ranked:
+        return None
+    if proof_only:
+        return ranked[0]
+    return min(ranked, key=lambda r: r['cycles'])  # earliest wins ties
 
 
-def best(directory: Path) -> Path | None:
+def best(directory: Path, *, proof_only: bool = False) -> Path | None:
     """Like Campaign.best, read from a finished campaign directory on disk."""
     archive = Path(directory) / 'archive'
-    winner = _fastest(_load(archive), agents_only=True) if archive.is_dir() else None
+    winner = (_fastest(_load(archive), agents_only=True, proof_only=proof_only)
+              if archive.is_dir() else None)
     return archive / winner['id'] if winner else None
 
 
@@ -542,12 +550,14 @@ def best(directory: Path) -> Path | None:
 class Campaign:
     """Session factory, archive and ranking for one search arm. Thread-safe."""
 
-    def __init__(self, directory: Path, job: CompiledJob, *, feedback: str = 'deep'):
+    def __init__(self, directory: Path, job: CompiledJob, *, feedback: str = 'deep',
+                 proof_only: bool = False):
         if feedback not in FEEDBACK:
             raise ValueError(f'feedback must be one of {FEEDBACK}')
         self.directory = Path(directory).resolve()
         self.job = job
         self.feedback = feedback
+        self.proof_only = bool(proof_only)
         self.model = self.directory / 'model'
         self.api = self.directory / 'api'
         offline_name = job.proof.offline.source.name if job.proof.offline is not None else None
@@ -660,9 +670,9 @@ class Campaign:
 
     # -- ranking and statistics
     def best(self) -> Path | None:
-        """Fastest eligible agent submission, even if slower than the seed."""
+        """Fastest eligible agent submission (or first proved in proof_only mode)."""
         with self._lock:
-            winner = _fastest(self._records.values(), agents_only=True)
+            winner = _fastest(self._records.values(), agents_only=True, proof_only=self.proof_only)
             return self.archive / winner['id'] if winner else None
 
     def stats(self) -> dict:
@@ -718,7 +728,8 @@ class Campaign:
         return cached
 
     def _best_visible(self, session: 'Session', exclude: str | None = None) -> dict | None:
-        return _fastest(r for r in self._visible(session) if r['id'] != exclude)
+        return _fastest((r for r in self._visible(session) if r['id'] != exclude),
+                        proof_only=self.proof_only)
 
     # -- submission
     def submit(self, session: 'Session', ir: dict, snapshot: dict, root: str, revision: int,
@@ -767,7 +778,8 @@ class Campaign:
             # checked subset is "unproved", a real IR/ABI violation is "incorrect".
             try:
                 outcome = evaluate(self.model, path / 'evaluation', ir, self.job,
-                                   session.reserve, proof=proof, fast_profile=self.feedback != 'cycles')
+                                   session.reserve, proof=proof, proof_only=self.proof_only,
+                                   fast_profile=self.feedback != 'cycles')
             except BudgetExhausted as exc:
                 exhausted = exc
                 proved = (path / 'evaluation' / 'checked.json').exists()

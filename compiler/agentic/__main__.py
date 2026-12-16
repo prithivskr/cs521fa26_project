@@ -50,6 +50,8 @@ STRATEGIES = ('serial', 'independent', 'shared')
 FEEDBACK = ('cycles', 'fast', 'deep')
 # Long-pilot limits per strategy arm (DESIGN.md "Search experiment"). Arms may use less.
 MAX_TOKENS, MAX_LAUNCHES, MAX_SECONDS = 500_000, 50, 7200.0
+# Generous bounds for standalone `compile` jobs (user-controlled).
+COMPILE_MAX_TOKENS, COMPILE_MAX_LAUNCHES, COMPILE_MAX_SECONDS = 50_000_000, 1_000, 86_400.0
 SPEC_COMMANDS = ('public', 'replay', 'diagnose', 'validate', 'search', 'compile')
 INHERIT_JOB = ('replay', 'diagnose', 'validate')
 SOURCES = ('JobSpec.v', 'agentic/**/*.py', 'run', 'pyproject.toml', 'uv.lock')
@@ -80,6 +82,17 @@ def _bounded(kind, low, high):
             raise argparse.ArgumentTypeError(f'expected a number in [{low}, {high}]')
         return value
     return parse
+
+
+def _env_default(name: str, kind, low, high, fallback):
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return fallback
+    try:
+        value = kind(raw.strip())
+    except ValueError:
+        return fallback
+    return value if low <= value <= high else fallback
 
 
 def _stage(label: str, requested: Path | None) -> Path:
@@ -172,7 +185,11 @@ def _resolve_job_args(
     args, *, source: Path | None = None
 ) -> tuple[Path | None, str, str, Shape | None]:
     """Resolve ``(spec_file, spec_module, builtin_name, tile)`` from CLI args or source manifest."""
-    spec = getattr(args, 'spec', None)
+    pos_spec = getattr(args, 'spec_file', None)
+    flag_spec = getattr(args, 'spec', None)
+    if pos_spec is not None and flag_spec is not None:
+        raise Usage('pass either positional SPEC.v or --spec, not both')
+    spec = flag_spec or pos_spec
     spec_module = getattr(args, 'spec_module', None)
     job_name = getattr(args, 'job', None)
     tile = getattr(args, 'tile', None)
@@ -438,13 +455,16 @@ def cmd_diagnose(args) -> int:
     return 0
 
 
-def freeze(candidate: Path, destination: Path) -> dict:
+def freeze(candidate: Path, destination: Path, *, proof_only: bool = False) -> dict:
     """Copy the controller-selected candidate into an immutable directory."""
     from .evaluate import recorded_proof
     evidence = (_evaluation(candidate) / 'outcome.json').read_bytes()
     outcome = json.loads(evidence)
     checked = (candidate / 'checked.json').read_bytes()
-    if not (outcome.get('proved') and outcome.get('validated')):
+    if proof_only:
+        if not outcome.get('proved'):
+            raise RuntimeError(f'{candidate.name}: selected candidate is not proved')
+    elif not (outcome.get('proved') and outcome.get('validated')):
         raise RuntimeError(f'{candidate.name}: selected candidate is not proved and measured')
     if digest(json.loads(checked)) != outcome.get('ir_hash'):
         raise RuntimeError(f'{candidate.name}: checked IR does not match its recorded hash')
@@ -494,10 +514,10 @@ def verdict(winner: dict | None, report: dict) -> tuple[str, float | None]:
 
 
 async def _search_arm(args, job: CompiledJob, strategy: str, arm: Path, model: dict,
-                      seed: dict | None) -> tuple[dict, Path | None, dict]:
+                      seed: dict | None, *, proof_only: bool = False) -> tuple[dict, Path | None, dict]:
     from .search import search
     from .session import Campaign, prompt
-    campaign = Campaign(arm, job, feedback=args.feedback)
+    campaign = Campaign(arm, job, feedback=args.feedback, proof_only=proof_only)
     if seed is not None:
         campaign.install_seed(**seed)
     workers = 1 if strategy == 'serial' else args.workers
@@ -537,7 +557,7 @@ def _finish_arm(manifest: Manifest, label: str, record: dict, best: Path | None,
     record['winner'] = None
     key = 'challenger' if optimize else 'winner'
     try:
-        challenger = freeze(best, output / key) if best is not None else None
+        challenger = freeze(best, output / key, proof_only=proof_only) if best is not None else None
     except (OSError, ValueError, RuntimeError) as exc:
         record['freeze_error'] = str(exc)
         if not optimize:
@@ -911,7 +931,8 @@ def cmd_compile(args) -> int:
         started = time.monotonic()
         record = {'directory': str(arm)}
         try:
-            result, best, stats = asyncio.run(_search_arm(args, job, strategy, arm, model, seed))
+            result, best, stats = asyncio.run(
+                _search_arm(args, job, strategy, arm, model, seed, proof_only=args.proof_only))
         except KeyboardInterrupt:
             return _interrupted(manifest, strategy, record, arm)
         record.update({'search': str(arm / 'search.json') if (arm / 'search.json').is_file() else None,
@@ -1050,27 +1071,45 @@ def cmd_scale(args) -> int:
 # Argument parser
 
 
-def _add_search_args(sub: argparse.ArgumentParser) -> None:
+def _add_search_args(
+    sub: argparse.ArgumentParser,
+    *,
+    max_tokens: int = MAX_TOKENS,
+    max_launches: int = MAX_LAUNCHES,
+    max_seconds: float = MAX_SECONDS,
+    default_repeats: int = 3,
+    allow_env_bounds: bool = False,
+) -> None:
+    def bound_default(env_name, kind, low, high, fallback):
+        return _env_default(env_name, kind, low, high, fallback) if allow_env_bounds else fallback
+
     sub.add_argument('--strategy', type=lambda s: s.split(','), default=['serial'],
                      metavar='S[,S...]', help=f'any of {",".join(STRATEGIES)}; arms run one after another')
-    sub.add_argument('--workers', type=_bounded(int, 1, 16), default=4,
+    sub.add_argument('--workers', type=_bounded(int, 1, 16),
+                     default=bound_default('SPADA_WORKERS', int, 1, 16, 4),
                      help='concurrent workers for independent/shared arms (serial uses 1)')
     sub.add_argument('--feedback', choices=FEEDBACK, default='deep')
-    sub.add_argument('--tokens', type=_bounded(int, 1, MAX_TOKENS), default=MAX_TOKENS,
-                     help='input+output tokens per arm')
-    sub.add_argument('--launches', type=_bounded(int, 0, MAX_LAUNCHES), default=MAX_LAUNCHES,
-                     help='simulator launches per arm, including diagnostics')
-    sub.add_argument('--seconds', type=_bounded(float, 1, MAX_SECONDS), default=MAX_SECONDS,
-                     help='elapsed seconds per arm')
-    sub.add_argument('--repeats', type=_bounded(int, 1, 20), default=3,
+    sub.add_argument('--tokens', type=_bounded(int, 1, max_tokens),
+                     default=bound_default('SPADA_TOKENS', int, 1, max_tokens, MAX_TOKENS),
+                     help='input+output tokens per arm (env: SPADA_TOKENS on compile)')
+    sub.add_argument('--launches', type=_bounded(int, 0, max_launches),
+                     default=bound_default('SPADA_LAUNCHES', int, 0, max_launches, MAX_LAUNCHES),
+                     help='simulator launches per arm, including diagnostics (env: SPADA_LAUNCHES on compile)')
+    sub.add_argument('--seconds', type=_bounded(float, 1, max_seconds),
+                     default=bound_default('SPADA_SECONDS', float, 1, max_seconds, MAX_SECONDS),
+                     help='elapsed seconds per arm (env: SPADA_SECONDS on compile)')
+    sub.add_argument('--repeats', type=_bounded(int, 1, 20), default=default_repeats,
                      help='fresh timing samples in final validation')
     sub.add_argument('--transport', choices=('auto', 'cf', 'openai'), default='auto',
                      help='cf = bunx cf ai run; openai = OPENAI_BASE_URL or the Workers AI REST endpoint')
     sub.add_argument('--model', help=f'model ID (default OPENAI_MODEL or {DEFAULT_MODEL})')
-    sub.add_argument('--call-timeout', type=_bounded(float, 1, 3600), default=600.0)
-    sub.add_argument('--max-output', type=_bounded(int, 2048, 131072), default=16384,
+    sub.add_argument('--call-timeout', type=_bounded(float, 1, 3600),
+                     default=bound_default('SPADA_CALL_TIMEOUT', float, 1, 3600, 600.0))
+    sub.add_argument('--max-output', type=_bounded(int, 2048, 131072),
+                     default=bound_default('SPADA_MAX_OUTPUT', int, 2048, 131072, 16384),
                      help='max_tokens per inference call (at least the 2048-token minimum output)')
-    sub.add_argument('--context-tokens', type=_bounded(int, 2048, 1_000_000), default=32000,
+    sub.add_argument('--context-tokens', type=_bounded(int, 2048, 1_000_000),
+                     default=bound_default('SPADA_CONTEXT_TOKENS', int, 2048, 1_000_000, 32000),
                      help='compaction threshold for each conversation')
 
 
@@ -1104,6 +1143,8 @@ def parser() -> argparse.ArgumentParser:
     # Generic compiler commands
     sub = command('compile', cmd_compile,
                   'compile a Rocq spec or built-in job into a standalone Cerebras program bundle')
+    sub.add_argument('spec_file', nargs='?', type=Path, metavar='SPEC.v',
+                     help='standalone Rocq .v file implementing JobSpec.JOB_SPEC (alternative to --spec)')
     sub.add_argument('--output', '-o', type=Path, metavar='DIR',
                      help='output directory for the program bundle (default: <work>/program)')
     sub.add_argument('--ir', type=Path, metavar='FILE',
@@ -1112,7 +1153,14 @@ def parser() -> argparse.ArgumentParser:
                      help='direct mode: Rocq Ltac1 tactics file for --ir')
     sub.add_argument('--proof-only', action='store_true',
                      help='prove without lowering, compiling or simulating')
-    _add_search_args(sub)
+    _add_search_args(
+        sub,
+        max_tokens=COMPILE_MAX_TOKENS,
+        max_launches=COMPILE_MAX_LAUNCHES,
+        max_seconds=COMPILE_MAX_SECONDS,
+        default_repeats=1,
+        allow_env_bounds=True,
+    )
 
     sub = command('public', cmd_public, 'print the public system prompt and native tool schemas')
     sub.add_argument('--feedback', choices=FEEDBACK, default='deep')

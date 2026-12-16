@@ -1,0 +1,286 @@
+{
+ "schema": "spada-context-study/1",
+ "question": "How often did each cold 6,6,6 search yield a freshly qualified candidate at two context compaction thresholds?",
+ "protocol": {
+  "primary": "Number of arms with a frozen candidate re-proved and qualified on all nine simulator cases. Denominator includes failures.",
+  "secondary": "Fresh whole-job cycle medians from five repeats versus the fastest compatible baseline. Qualification is not a win; overlapping sample ranges are ties.",
+  "accounting": "Context means the per-conversation compaction threshold. Search limits are per arm, shared across workers. Validation runs count fresh simulator run directories outside the search launch budget.",
+  "workspace": "Each workspace Rocq process for elaboration and IR export has a 4 GiB limit and a 120 s timeout, separate from proof. Workspace counts include edit, check and submit results reporting a Rocq signal. Agents saw a generic resource-limit message, not a specific cause. Search limits were not raised.",
+  "design": "Three cold replicates per context and strategy. No model sampling seed fixed. Sealed cases shared within each cohort, drawn separately across cohorts. Descriptive only; no causal or general speed claim.",
+  "driver": "benchmark.py with --arms large-serial,large-independent,large-shared only. Generic plans also list small arms; these are intentionally not scheduled and the driver marks reports incomplete.",
+  "tile": [
+   6,
+   6,
+   6
+  ],
+  "kind": "weak_signal",
+  "feedback": "fast",
+  "workers_parallel": 2,
+  "cohort_order": [
+   "r1-16",
+   "r1-32",
+   "r2-32",
+   "r2-16",
+   "r3-16",
+   "r3-32"
+  ],
+  "model": "@cf/zai-org/glm-5.3",
+  "transport": "Workers AI OpenAI-compatible",
+  "limits_per_arm": {
+   "tokens": 450000,
+   "seconds": 1800,
+   "launches": 12
+  },
+  "study_limits": {
+   "tokens": 8100000,
+   "seconds": 10800
+  },
+  "started": "2026-12-16T16:21:28+00:00",
+  "pins": {
+   "sdk": "2.10.1",
+   "spada_commit": "984975fe02c781e956cd493bc309ec959b6b9165",
+   "qualification_sha256": "679a8c10fd4329a59ede83cb1370c30b339be0e8f76adc6ed18b75862a676901",
+   "max_output": 16384
+  }
+ },
+ "model_free_preflight": {
+  "scope": "Pilot and first-wave proved proposals only. Static revalidation is not a new proof. Workspace measurement used a separate fresh restore and check of the archived loop kernel.",
+  "static_revalidation": {
+   "build_failed -> unsupported": 12,
+   "measured -> accepted": 19
+  },
+  "materialization": {
+   "workspace_memory_bytes": 4294967296,
+   "timeout_s": 120.0,
+   "elapsed_s": 9.23,
+   "child_peak_rss_kib": 979236,
+   "ir_hash": "f6b1854f50235528d3733d8265f85ab968d461f577c6e97de92eaba85eae79f6"
+  },
+  "proof_only_replay": {
+   "artifact": "experiment_artifacts/cycles-large-shared",
+   "status": "proved",
+   "ir_hash": "f6b1854f50235528d3733d8265f85ab968d461f577c6e97de92eaba85eae79f6"
+  },
+  "model_calls": 0,
+  "launches": 0
+ },
+ "cohorts": [
+  {
+   "cohort": "r1-16",
+   "context_tokens": 16000,
+   "started": "2026-12-16T16:22:42+00:00",
+   "finished": "2026-12-16T16:44:17+00:00",
+   "heads": [
+    "773b216947d30ea6739ed7793b8a75f6c0157cf3"
+   ],
+   "dirty_manifests": 0,
+   "source_map_sha256": [
+    "aee7765b5d56ab5dc3a1b1431e89a599c4c8c423c1a7a0eaae4837856d23144c"
+   ],
+   "plan_sha256": "ea16029a525c3668fb4a70eef75e2a9097f6a4f6a236b78b12a57c062eaf1d87",
+   "inputs_sha256": "7d47e1bbe242275472c2f9770d3b07f638fb214409643e10d286db69cac8182b",
+   "prompt_sha256": "8fe13fe7e3b408f467963c52c215013fdb4d068ba466a8f718550e6903c8c928",
+   "cases_sha256": "d393f6dfd12f73637c0430332eebd34db0a2ac4b815c94e3d087669b7105786f",
+   "totals": {
+    "arms": 3,
+    "tokens": 1322151,
+    "calls": 125,
+    "failed_calls": 0,
+    "unknown_usage_calls": 0,
+    "overrun_calls": 0,
+    "search_launches": 0,
+    "validation_runs": 84,
+    "compactions": 7,
+    "workspace_resource_messages": 15,
+    "submitted": 1,
+    "proved": 0,
+    "fresh_qualified": 0,
+    "outcomes": {
+     "incorrect": 1
+    },
+    "claims": {
+     "no_candidate": 3
+    }
+   },
+   "arms": [
+    {
+     "strategy": "serial",
+     "workers": 1,
+     "status": "complete",
+     "stop": "tokens",
+     "attempts": 1,
+     "tokens": 444448,
+     "calls": 46,
+     "search_launches": 0,
+     "validation_runs": 28,
+     "compactions": 4,
+     "submitted": 1,
+     "proved": 0,
+     "workspace_resource_messages": 5,
+     "outcomes": {
+      "incorrect": 1
+     },
+     "fresh_cases": 9,
+     "fresh_qualified": false,
+     "claim": "no_candidate",
+     "elapsed_search_s": 920.577,
+     "fresh_status": {
+      "baseline-split": "qualified",
+      "cached-split": "qualified"
+     },
+     "reference_medians": {
+      "baseline-split": 14547,
+      "cached-split": 13818
+     }
+    },
+    {
+     "strategy": "independent",
+     "workers": 2,
+     "status": "complete",
+     "stop": "tokens",
+     "attempts": 1,
+     "tokens": 438479,
+     "calls": 40,
+     "search_launches": 0,
+     "validation_runs": 28,
+     "compactions": 2,
+     "submitted": 0,
+     "proved": 0,
+     "workspace_resource_messages": 4,
+     "outcomes": {},
+     "fresh_cases": 9,
+     "fresh_qualified": false,
+     "claim": "no_candidate",
+     "elapsed_search_s": 454.671,
+     "fresh_status": {
+      "baseline-split": "qualified",
+      "cached-split": "qualified"
+     },
+     "reference_medians": {
+      "baseline-split": 14546,
+      "cached-split": 13815
+     }
+    },
+    {
+     "strategy": "shared",
+     "workers": 2,
+     "status": "complete",
+     "stop": "tokens",
+     "attempts": 1,
+     "tokens": 439224,
+     "calls": 39,
+     "search_launches": 0,
+     "validation_runs": 28,
+     "compactions": 1,
+     "submitted": 0,
+     "proved": 0,
+     "workspace_resource_messages": 6,
+     "outcomes": {},
+     "fresh_cases": 9,
+     "fresh_qualified": false,
+     "claim": "no_candidate",
+     "elapsed_search_s": 449.503,
+     "fresh_status": {
+      "baseline-split": "qualified",
+      "cached-split": "qualified"
+     },
+     "reference_medians": {
+      "baseline-split": 14547,
+      "cached-split": 13814
+     }
+    }
+   ]
+  }
+ ],
+ "totals": {
+  "arms": 3,
+  "tokens": 1322151,
+  "calls": 125,
+  "failed_calls": 0,
+  "unknown_usage_calls": 0,
+  "overrun_calls": 0,
+  "search_launches": 0,
+  "validation_runs": 84,
+  "compactions": 7,
+  "workspace_resource_messages": 15,
+  "submitted": 1,
+  "proved": 0,
+  "fresh_qualified": 0,
+  "outcomes": {
+   "incorrect": 1
+  },
+  "claims": {
+   "no_candidate": 3
+  },
+  "elapsed_s": 1369
+ },
+ "by_context": {
+  "16000": {
+   "arms": 3,
+   "tokens": 1322151,
+   "calls": 125,
+   "failed_calls": 0,
+   "unknown_usage_calls": 0,
+   "overrun_calls": 0,
+   "search_launches": 0,
+   "validation_runs": 84,
+   "compactions": 7,
+   "workspace_resource_messages": 15,
+   "submitted": 1,
+   "proved": 0,
+   "fresh_qualified": 0,
+   "outcomes": {
+    "incorrect": 1
+   },
+   "claims": {
+    "no_candidate": 3
+   },
+   "by_strategy": {
+    "serial": {
+     "arms": 1,
+     "fresh_qualified": 0
+    },
+    "independent": {
+     "arms": 1,
+     "fresh_qualified": 0
+    },
+    "shared": {
+     "arms": 1,
+     "fresh_qualified": 0
+    }
+   }
+  },
+  "32000": {
+   "arms": 0,
+   "tokens": 0,
+   "calls": 0,
+   "failed_calls": 0,
+   "unknown_usage_calls": 0,
+   "overrun_calls": 0,
+   "search_launches": 0,
+   "validation_runs": 0,
+   "compactions": 0,
+   "workspace_resource_messages": 0,
+   "submitted": 0,
+   "proved": 0,
+   "fresh_qualified": 0,
+   "outcomes": {},
+   "claims": {},
+   "by_strategy": {
+    "serial": {
+     "arms": 0,
+     "fresh_qualified": 0
+    },
+    "independent": {
+     "arms": 0,
+     "fresh_qualified": 0
+    },
+    "shared": {
+     "arms": 0,
+     "fresh_qualified": 0
+    }
+   }
+  }
+ },
+ "status": "partial"
+}

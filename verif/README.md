@@ -15,20 +15,45 @@ scalar compiler theorem.
 
 ## Build and generate CSL
 
-Requirements: Rocq 9.1, OCaml, and Python with the packages in `requirements.txt`.
-Python 3.13+ enables the independent host `math.fma` differential tests.
-SpaDA is not included; clone it next to `verif/` (tested at commit `984975f`):
-`git clone https://github.com/spcl/spada`.
+The repository-root `flake.nix` provides every tool: Rocq 9.1.1 with Stdlib
+9.0.0 (`ROCQPATH` set), the OCaml 4.14 that Rocq is built with, Python 3.13
+with the packages in `requirements.txt` (3.13+ enables the independent host
+`math.fma` differential tests), apptainer, and the Cerebras SDK (`cslc`,
+`cs_python`, `csdb`, `cs_readelf`). The shell exports `PYTHON` for the
+Makefiles and `CSL_EXTRAS` for the SDK's bundled examples.
+
+SpaDA is not included; clone it next to the project or inside it (tested at
+commit `984975f`): `git clone https://github.com/spcl/spada`. Set `SPADA_ROOT`
+to use another checkout.
+
+The SDK is EULA-gated, so Nix cannot download it. Request it from Cerebras,
+then add the release tarball to the Nix store once; its hash must match the
+one pinned in `nix/cerebras-sdk.nix` (SDK 2.10.1):
+
+```sh
+nix-store --add-fixed sha256 /path/to/cerebras-sdk.tar.gz
+```
+
+Then enter a shell from the repository root:
+
+```sh
+nix develop            # everything, including cslc/cs_python
+nix develop .#proofs   # without the SDK; no tarball needed
+```
+
+Inside the shell:
 
 ```sh
 cd verif
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-
 make check       # build all modules; independently recheck proof objects
 make emit        # extract Rocq kernels, construct SpaDA IR, generate CSL
 make full-test   # schema, backend, and extracted-arithmetic tests
 ```
+
+`.vo` files depend on the exact Rocq and Stdlib build. After a `flake.lock`
+update, or with `.vo` files built outside the shell, `rocq check` reports
+`Inconsistent assumptions over module ...`; rebuild with
+`rm -f .Makefile.d && make -B`.
 
 The existing generated Makefile is extended through `Makefile.local`. It can
 still be regenerated with `rocq makefile -f _CoqProject -o Makefile`.
@@ -43,14 +68,15 @@ make -f Full.mk lower
 make -f Full.mk test numeric-test
 ```
 
-The default Python is `.venv/bin/python`; override with `PYTHON=/path/to/python`.
+Outside the Nix shell the default Python is `.venv/bin/python`; override it with
+`PYTHON=/path/to/python`.
 Generated files are under `generated-spada/`, with one directory per example.
 For a particular Rocq-extracted AST:
 
 ```sh
-.venv/bin/python spada_bridge.py generated-spada/pipeline.json \
+$PYTHON spada_bridge.py generated-spada/pipeline.json \
   --arch wse3 --output generated-spada/pipeline-wse3
-.venv/bin/python spada_bridge.py generated-spada/meta.json \
+$PYTHON spada_bridge.py generated-spada/meta.json \
   --param N=8 --output generated-spada/meta-8
 ```
 
@@ -377,6 +403,6 @@ term (`program_shape`), not transcribed. Both variants are race-free for every
 
 `make -f Full.mk chain` checks the proofs, then generates WSE-3 CSL for both
 variants; `benchmarks/chain_wse3.sh` compiles and simulates it (`cslc` and
-`cs_python` on `PATH`). The receive-first version matches bit-exactly; the
+`cs_python` on `PATH`, as in `nix develop`). The receive-first version matches bit-exactly; the
 original stalls because SpaDA mis-orders its router switch positions, which is
 a compiler problem outside the proof.

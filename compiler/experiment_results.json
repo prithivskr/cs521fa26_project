@@ -32,7 +32,8 @@
   "interpretation": [
    "Arms start cold. Sealed validation inputs are shared within a workload and batch; fresh seeds differ between batches. No fixed model sampling seed.",
    "Search launches include diagnostic replays. Validation runs are fresh simulator run directories, outside the search cap. Timing samples are whole-job cycles.",
-   "Only the 6,6,6 workload is a ranking workload and it has weak signal. Arm outcomes are descriptive, not general strategy or speed claims."
+   "Only the 6,6,6 workload is a ranking workload and it has weak signal. Arm outcomes are descriptive, not general strategy or speed claims.",
+   "Edit/check observations count selected tool-result categories, not additional submissions. Failed materialization may prevent a submit call from entering the archive."
   ],
   "workspace": {
    "memory_bytes": 4294967296,
@@ -55,24 +56,26 @@
   ]
  },
  "totals": {
-  "arms": 30,
-  "tokens": 10692955,
-  "calls": 792,
-  "search_launches": 16,
-  "validation_runs": 994,
-  "submitted": 39,
-  "proved": 16,
+  "arms": 32,
+  "tokens": 11274916,
+  "calls": 847,
+  "search_launches": 19,
+  "validation_runs": 1078,
+  "submitted": 42,
+  "proved": 19,
   "candidates": {
    "build_failed": 1,
    "incorrect": 22,
-   "measured": 15,
+   "measured": 18,
    "unproved": 1
   },
   "validation": {
-   "loss": 8,
+   "loss": 9,
    "no_candidate": 19,
-   "tie": 3
-  }
+   "tie": 4
+  },
+  "elapsed_seconds_first_arm_through_post_trace": 8502,
+  "post_search_diagnostic_launches": 1
  },
  "batches": [
   {
@@ -1487,6 +1490,222 @@
    "workspace_resource_messages": {
     "large-serial-a1": 4
    }
+  },
+  {
+   "id": "workers",
+   "plan_sha256": "cfb4d89ea5473f234bc54c1f8cd30c35559bf744b02e417c7bd42f787045cd8d",
+   "inputs_sha256": "c8790a66659730545a7a50c7294cfeb22877fa7f98e0f8dee55072a5d95be052",
+   "public_prompt_sha256": {
+    "small": "41531ab31dc046b08b63fdc2179b0c1c87c55a60db380cf40a1b6dc9ecd7e24f"
+   },
+   "started": "2026-12-16T16:04:28+00:00",
+   "finished": "2026-12-16T16:13:23+00:00",
+   "feedback": "fast",
+   "tokens_per_arm": 300000,
+   "workloads": {
+    "small": {
+     "tile": [
+      4,
+      4,
+      4
+     ],
+     "kind": "debug",
+     "sealed_cases_sha256": "725c6ce7944aa9e2566e1c62fc3579006d4d824a57cad626f3385af691f8e94c"
+    }
+   },
+   "totals": {
+    "arms": 2,
+    "tokens": 581961,
+    "calls": 55,
+    "search_launches": 3,
+    "validation_runs": 84,
+    "submitted": 3,
+    "proved": 3,
+    "candidates": {
+     "measured": 3
+    },
+    "validation": {
+     "loss": 1,
+     "tie": 1
+    }
+   },
+   "archived_failures": {},
+   "arms": [
+    {
+     "arm": "small-independent",
+     "workers": 4,
+     "status": "complete",
+     "stop": "tokens",
+     "tokens": 293867,
+     "calls": 28,
+     "search_launches": 2,
+     "validation_runs": 42,
+     "search_seconds": 306.875,
+     "submitted": 2,
+     "proved": 2,
+     "candidates": {
+      "measured": 2
+     },
+     "validation": "tie",
+     "best_id": "w1.0",
+     "ir_hash": "9f6595df41af891df5270f3232417f57b1fa06fe0aae9895cc11d3fd6103c6a6",
+     "search_cycles": 9359,
+     "fastest_compatible": "cached-split",
+     "clear_win": false,
+     "fresh_samples": {
+      "baseline-split": [
+       9527,
+       9548,
+       9537,
+       9528,
+       9525
+      ],
+      "cached-split": [
+       9373,
+       9378,
+       9368,
+       9367,
+       9372
+      ],
+      "candidate": [
+       9366,
+       9377,
+       9373,
+       9368,
+       9371
+      ]
+     },
+     "implementation_status": {
+      "baseline-split": "qualified",
+      "cached-split": "qualified",
+      "candidate": "qualified"
+     },
+     "fresh_median_cycles": {
+      "baseline-split": 9528,
+      "cached-split": 9372,
+      "candidate": 9371
+     }
+    },
+    {
+     "arm": "small-shared",
+     "workers": 4,
+     "status": "complete",
+     "stop": "tokens",
+     "tokens": 288094,
+     "calls": 27,
+     "search_launches": 1,
+     "validation_runs": 42,
+     "search_seconds": 188.852,
+     "submitted": 1,
+     "proved": 1,
+     "candidates": {
+      "measured": 1
+     },
+     "validation": "loss",
+     "best_id": "w2.0",
+     "ir_hash": "c1c22f8597a24a81a159b48dbd42b320ad9d3c6649ead6b11ec3ba4b8bb25dd0",
+     "search_cycles": 10138,
+     "fastest_compatible": "cached-split",
+     "clear_win": false,
+     "fresh_samples": {
+      "baseline-split": [
+       9530,
+       9528,
+       9527,
+       9532,
+       9558
+      ],
+      "cached-split": [
+       9372,
+       9370,
+       9370,
+       9370,
+       9372
+      ],
+      "candidate": [
+       10137,
+       10135,
+       10135,
+       10142,
+       10135
+      ]
+     },
+     "implementation_status": {
+      "baseline-split": "qualified",
+      "cached-split": "qualified",
+      "candidate": "qualified"
+     },
+     "fresh_median_cycles": {
+      "baseline-split": 9530,
+      "cached-split": 9370,
+      "candidate": 10135
+     }
+    }
+   ],
+   "provenance": {
+    "heads": [
+     "231679821a9fba92e823426faf66a4fe47863f99"
+    ],
+    "dirty_manifests": 2,
+    "source_map_sha256": [
+     "a592486b1377dc466de30526de93c5085adb8a54c54a1769fb8668055ee8bcfd"
+    ]
+   },
+   "workspace_resource_messages": {
+    "small-independent-a1": 1,
+    "small-shared-a1": 1
+   },
+   "driver_note": "Both planned diagnostic arms completed. benchmark.py --small-only leaves an unused large-workload extension pending and labels its overall report incomplete. No large arm was planned for this batch."
   }
- ]
+ ],
+ "summary": [
+  "No clear win. All three freshly qualified candidates at tile 6,6,6 lost to the faster compatible reference. The other twelve arms at that tile did not produce a candidate.",
+  "On debug tiles, four finalists tied and six lost. Median differences inside overlapping ranges are not wins.",
+  "No search reached candidate measurement at 250k tokens. The higher-budget batches and the four-worker diagnostic produced measured candidates. Runs were not seeded replications; they do not isolate a causal effect of feedback, worker count or prompt changes."
+ ],
+ "replay": {
+  "batch": "cycles",
+  "arm": "large-shared",
+  "candidate": "w1.0",
+  "selection": "First proved and target-validated 6,6,6 candidate, not the fastest. Published after all searches; not a search input.",
+  "submission": "experiment_artifacts/cycles-large-shared/submission.json",
+  "submission_sha256": "058c7fe9df11e4d3bb92acce7336647703eb013c0621a92969e67162d3b51a9d",
+  "ir_hash": "f6b1854f50235528d3733d8265f85ab968d461f577c6e97de92eaba85eae79f6",
+  "command": "./run replay experiment_artifacts/cycles-large-shared --tile 6,6,6 --proof-only",
+  "qualification": "Proof for all inputs in the dataflow model. The unverified backend and output ABI were checked empirically on nine simulator cases. Five fresh samples: 28,908 median cycles vs 13,817 for the faster compatible reference, a loss."
+ },
+ "post_search_diagnostic": {
+  "subject": "Fresh validation build of cycles large-shared w1.0",
+  "region": "exec:pe:0,0",
+  "finished": "2026-12-16T16:13:48+00:00",
+  "model_calls": 0,
+  "tokens": 0,
+  "launches": 1,
+  "ranked": false,
+  "simulation_ok": true,
+  "trace_complete": true,
+  "pe_cycles_equal_to_clean": true,
+  "window_cycles": 18340,
+  "busy_cycles": 12900,
+  "idle_cycles": 5440,
+  "untraced_cycles": 0,
+  "issued_instructions": 12808,
+  "mix_issued": {
+   "integer": 6031,
+   "fmov": 1988,
+   "load": 1335,
+   "other": 1080,
+   "store": 845,
+   "control": 661,
+   "fmul": 432,
+   "fadd": 432,
+   "dsd_setup": 8
+  },
+  "top_functions_busy_cycles": {
+   "task_slot_4": 6095,
+   "__mulsi3": 3888,
+   "__muldi3": 2772
+  },
+  "interpretation": "PE (0,0) only, from first non-runtime issue to last non-runtime execution. Integer multiply helpers account for substantial work. The kernel uses division and remainder to compute array offsets. The trace is consistent with high index arithmetic cost, but does not identify which expressions caused it or establish the cause of the whole-job gap."
+ }
 }

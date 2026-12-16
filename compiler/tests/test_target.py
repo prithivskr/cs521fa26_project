@@ -218,6 +218,154 @@ class Interface(unittest.TestCase):
             target.adapt_output_abi(self.sources(), (256, 1, 256))
 
 
+def _expr(value):
+    return {"$node": "Expression", "value": value}
+
+
+def _const(value, dtype="i32"):
+    return _expr({"$node": "ConstantLiteral", "value": value, "dtype": {"$node": "$scalar", "name": dtype}})
+
+
+def _ident(name):
+    return {"$node": "Identifier", "name": name, "version": 0}
+
+
+def _tident(name, dtype="i32"):
+    return {"$node": "TypedIdentifier", "dtype": {"$node": "$scalar", "name": dtype}, "identifier": _ident(name)}
+
+
+def _subgrid(x0, x1, y0, y1):
+    def rng(lo, hi):
+        return {"$node": "RangeExpression", "start": _const(lo),
+                "stop": None if hi is None else _const(hi), "step": None}
+    return {"$node": "SubgridExpression", "x_range": rng(x0, x1), "y_range": rng(y0, y1)}
+
+
+def _minimal_kernel(phase):
+    def field(name, size):
+        return {"$node": "FieldDeclaration", "field_name": _ident(name), "is_extern": True,
+                "dtype": {"$node": "ArrayType", "base_type": {"$node": "$scalar", "name": "f32"},
+                          "shape": [_const(size)]}}
+    place = {"$node": "PlaceBlock", "variables": [_tident("x"), _tident("y")],
+             "subgrid": _subgrid(0, 2, 0, 2),
+             "statements": [field("a", 6), field("b", 6), field("c", 4)]}
+    return {"$node": "Kernel", "name": "k", "parameters": [], "arguments": [], "body": [place, phase]}
+
+
+class LowerDiagnostics(unittest.TestCase):
+    def setUp(self):
+        WORK.mkdir(exist_ok=True)
+        self.directory = Path(tempfile.mkdtemp(prefix="test-target-lower.", dir=WORK))
+
+    def tearDown(self):
+        shutil.rmtree(self.directory, ignore_errors=True)
+
+    def test_lower_error_surfaces_exception_over_trailing_stats(self):
+        outcome = {"returncode": 1, "reason": None, "timeout": 300.0}
+        # Repro buffered stdout flushing Stats after stderr's ValueError traceback.
+        (self.directory / "lower.log").write_text(
+            '  File "/home/user/secret/spada/syntax/csl/statements.py", line 231, in emit_assignment\n'
+            '    indices = [idx.eval() for idx in statement.destination.indices]\n'
+            'ValueError: Cannot evaluate non-constant binary operator.\n'
+            'Splitting 12 grids\n'
+            'Stats P0,0: 732 bytes/PE, 5 local tasks across 5 local task IDs, 0 data tasks across 0 colors, 4 colors\n')
+        # Fallback path without lower_error.json
+        msg_fallback = target._lower_error(self.directory, outcome)
+        self.assertIn("ValueError: Cannot evaluate non-constant binary operator.", msg_fallback)
+        self.assertIn(target.LOWER_GUIDANCE_INDEX, msg_fallback)
+        self.assertNotIn("Stats P0,0", msg_fallback)
+        self.assertNotIn("/home/user", msg_fallback)
+
+        # Structured lower_error.json path
+        (self.directory / "lower_error.json").write_text(json.dumps({
+            "type": "ValueError",
+            "message": "Cannot evaluate non-constant binary operator.",
+            "frames": ["<module>", "emit_for", "emit_assignment", "eval"],
+        }))
+        msg_structured = target._lower_error(self.directory, outcome)
+        self.assertEqual(msg_structured, msg_fallback)
+
+    def test_lower_error_overlap_and_path_sanitization(self):
+        outcome = {"returncode": 1, "reason": None, "timeout": 300.0}
+        (self.directory / "lower_error.json").write_text(json.dumps({
+            "type": "SyntaxError",
+            "message": "Overlapping dataflow subgrids in phase 1: PEs x=(0, 1, 1), y=(0, 1, 1) belong to multiple dataflow blocks.",
+            "frames": ["canonicalize_subgrids", "_validate_disjoint_phase_subgrids"],
+        }))
+        msg = target._lower_error(self.directory, outcome)
+        self.assertIn("SyntaxError: Overlapping dataflow subgrids in phase 1", msg)
+        self.assertIn(target.LOWER_GUIDANCE_OVERLAP, msg)
+
+        # Unrelated error does not get emit_assignment/overlap guidance and strips host paths.
+        (self.directory / "lower_error.json").write_text(json.dumps({
+            "type": "ValueError",
+            "message": "Failed loading /home/adhi/private/token.txt for input/output/stream",
+            "frames": ["lower"],
+        }))
+        other = target._lower_error(self.directory, outcome)
+        self.assertNotIn("/home/adhi", other)
+        self.assertIn("<path>", other)
+        self.assertIn("input/output/stream", other)
+        self.assertNotIn(target.LOWER_GUIDANCE_INDEX, other)
+        self.assertNotIn(target.LOWER_GUIDANCE_OVERLAP, other)
+
+    def test_real_lowering_dynamic_destination_index_inside_for(self):
+        loop = {
+            "$node": "ForStatement",
+            "variables": [_tident("i")],
+            "range_expression": [{"$node": "RangeExpression", "start": _const(0), "stop": _const(2), "step": _const(1)}],
+            "body": [{
+                "$node": "AssignmentStatement",
+                "destination": {
+                    "$node": "ArraySlice",
+                    "array": _ident("c"),
+                    "indices": [_expr({"$node": "BinaryOperator", "left": _expr(_ident("i")), "op": "+", "right": _const(0)})],
+                },
+                "source": _expr({"$node": "ArraySlice", "array": _ident("a"), "indices": [_const(0)]}),
+            }],
+        }
+        phase = {
+            "$node": "Phase", "place": [], "dataflow": [],
+            "compute": [{"$node": "ComputeBlock", "variables": [_tident("x"), _tident("y")],
+                         "subgrid": _subgrid(0, 2, 0, 2), "statements": [loop]}],
+        }
+        build_dir = self.directory / "dyn_idx"
+        with self.assertRaises(target.TargetError) as ctx:
+            target.build(_minimal_kernel(phase), build_dir, SHAPE)
+        self.assertEqual(ctx.exception.stage, "lower")
+        self.assertIn("ValueError: Cannot evaluate non-constant binary operator.", ctx.exception.message)
+        self.assertIn(target.LOWER_GUIDANCE_INDEX, ctx.exception.message)
+        self.assertNotIn("Stats P0,0", ctx.exception.message)
+        self.assertNotIn(str(self.directory), ctx.exception.message)
+        err = json.loads((build_dir / "lower_error.json").read_text())
+        self.assertEqual(err["type"], "ValueError")
+        self.assertIn("emit_assignment", err["frames"])
+        self.assertTrue(all("/" not in f for f in err["frames"]))
+
+    def test_real_lowering_overlapping_dataflow_subgrids(self):
+        def df(name):
+            return {
+                "$node": "DataflowBlock", "variables": [_tident("x"), _tident("y")],
+                "subgrid": _subgrid(0, 2, 0, 2),
+                "statements": [{
+                    "$node": "StreamDeclaration",
+                    "stream_name": _ident(name),
+                    "dtype": {"$node": "StreamType", "element_type": {"$node": "$scalar", "name": "f32"},
+                              "buffer_size": _const(6)},
+                    "stream": {"$node": "RelativeStreamDeclaration", "dx": _const(1), "dy": _const(0),
+                               "routing": {"$node": "RoutingDeclaration", "hops": "auto", "channel": "auto"}},
+                }],
+            }
+        phase = {"$node": "Phase", "place": [], "dataflow": [df("s1"), df("s2")], "compute": []}
+        build_dir = self.directory / "overlap"
+        with self.assertRaises(target.TargetError) as ctx:
+            target.build(_minimal_kernel(phase), build_dir, SHAPE)
+        self.assertEqual(ctx.exception.stage, "lower")
+        self.assertIn("SyntaxError: Overlapping dataflow subgrids", ctx.exception.message)
+        self.assertIn(target.LOWER_GUIDANCE_OVERLAP, ctx.exception.message)
+        self.assertNotIn(str(self.directory), ctx.exception.message)
+
+
 class Isolation(unittest.TestCase):
     def setUp(self):
         WORK.mkdir(exist_ok=True)

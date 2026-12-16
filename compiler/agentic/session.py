@@ -143,12 +143,17 @@ def _contract(path: Path) -> str:
 
 def _interface(shape: Shape) -> str:
     mt, kt, nt = shape
-    return f'''Fixed job: C = A*B over IEEE binary32 on a {GRID}x{GRID} PE rectangle, tile mt={mt} kt={kt} nt={nt}.
-Global A is {GRID * mt}x{GRID * kt}, B is {GRID * kt}x{GRID * nt}, C is {GRID * mt}x{GRID * nt}. PEs are (x,y), x,y in {{0,1}}.
+    return f'''Fixed job: C = A*B over IEEE binary32 on a {GRID}x{GRID} PE rectangle (PEs are (x,y), x,y in {{0,1}}).
+mt={mt} kt={kt} nt={nt} are LOCAL tile dimensions: each PE's a[{mt * kt}] is an mt x kt = {mt}x{kt} tile,
+b[{kt * nt}] is a kt x nt = {kt}x{nt} tile and c[{mt * nt}] is an mt x nt = {mt}x{nt} tile, all
+column-major. The global matrices are {GRID}x larger in each PE-grid direction: A is
+{GRID}mt x {GRID}kt = {GRID * mt}x{GRID * kt}, B is {GRID}kt x {GRID}nt = {GRID * kt}x{GRID * nt}, C is
+{GRID}mt x {GRID}nt = {GRID * mt}x{GRID * nt}.
 Interface (fixed host loader and readback; no host code is yours):
 - Every PE has extern F32 1-D Place fields a[{mt * kt}], b[{kt * nt}], c[{mt * nt}], column-major:
-  a[i+k*{mt}] = A[y*{mt}+i][x*{kt}+k], b[k+j*{kt}] = B[y*{kt}+k][x*{nt}+j], and at the end
-  c[i+j*{mt}] must equal C[y*{mt}+i][x*{nt}+j].
+  a[i+k*{mt}] = A[y*{mt}+i][x*{kt}+k]   (i in 0..{mt - 1}, k in 0..{kt - 1})
+  b[k+j*{kt}] = B[y*{kt}+k][x*{nt}+j]   (k in 0..{kt - 1}, j in 0..{nt - 1})
+  and at the end c[i+j*{mt}] = C[y*{mt}+i][x*{nt}+j]   (i in 0..{mt - 1}, j in 0..{nt - 1}).
 - c holds +0.0f everywhere at start. a and b hold arbitrary f32 bits; their initial values define A and
   B, and they may be overwritten or reused as scratch. Only c is observed at the end. Every other field
   is private scratch with arbitrary initial contents and must be written before it is read.
@@ -161,6 +166,7 @@ Prover coverage (anything outside is "unproved", not wrong):
   scalars or 1-D F32 arrays with an integer-literal length, at most 12288 words of scratch per PE; a, b,
   c are the only extern fields; names match [A-Za-z][A-Za-z0-9_]* and are unique.
 - Compute grids use integer-literal ranges within [0,2)x[0,2); at most one compute block per PE per phase.
+  Inside a compute block, x and y take each PE's own coordinates.
 - Streams are Relative F32 with static non-zero offsets inside the Dataflow grid (no multicast or extern
   streams, no Close); each stream has a single sender and a single receiver, sends name a declared stream
   directly, and every value sent is received.
@@ -171,7 +177,20 @@ Prover coverage (anything outside is "unproved", not wrong):
 - f32 Plus/Minus/Times/Divide and FusedMultiplyAdd are kept exactly as written (the contract needs
   separate Times and Plus).
 - Communication must be deadlock-free with zero buffering (rendezvous); every PE finishes all its phases.
-  The controller derives the PE phase schedule from your communication; you do not supply it.'''
+  The controller derives the PE phase schedule from your communication; you do not supply it.
+
+Gates, in order: check() only elaborates the Gallina, materializes the IR and validates structure (no
+proof, no lowering, no simulator cost). submit() validates, then runs the compiler-owned prover (no
+simulator cost); only if proved does it lower to CSL, build and spend one simulator launch, then take a
+fast profile unless this arm is cycles-only. An invalid or unproved candidate is never lowered or
+simulated and has no profile. A proof does not guarantee that lowering, compilation or the simulator
+succeed.
+
+Lowering note (backend, not the prover): an array store destination index is evaluated during lowering.
+It works as an integer literal, a bare loop/map variable, or arithmetic on literals only; arithmetic
+involving a variable or coordinate (e.g. c[i+2*j], c[x*3+k], c[k+1]) fails lowering every time, even when
+the kernel is proved. x and y are not folded inside store indices, and '/' between literals can produce a
+non-integer index, so avoid '/' in indices.'''
 
 
 def prompt(shape: Shape, feedback: str = 'deep') -> str:

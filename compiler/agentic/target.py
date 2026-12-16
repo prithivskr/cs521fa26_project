@@ -74,33 +74,49 @@ BRIDGE = VERIF / "spada_bridge.py"
 RUNNER = Path(__file__).resolve().with_name("runner.py")
 IDENTIFIER = re.compile(r"[A-Za-z][A-Za-z0-9_]*\Z")
 CASE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,95}\Z")  # e.g. "fast", "random:<seed>"
+EXCEPTION_LINE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception):\s*(.*)$")
+HOST_PATH = re.compile(r"(?<![A-Za-z0-9._@+-])(?:/[A-Za-z0-9._@+-]+){2,}")
+LOWER_GUIDANCE_INDEX = (
+    "Lowering accepts an array store index only as an integer literal, a bare loop/map variable, "
+    "or arithmetic on literals; arithmetic involving a variable or coordinate is not supported."
+)
+LOWER_GUIDANCE_OVERLAP = "The indicated subgrids must be disjoint within that phase."
 
-# Executed as `python -B -I -c LOWER_SCRIPT <verif> <directory> <options-json>`.
+# Executed as `python -B -I -u -c LOWER_SCRIPT <verif> <directory> <options-json>`.
 LOWER_SCRIPT = r"""
-import json, os, sys
+import json, os, sys, traceback
 from pathlib import Path
 verif, directory, options = sys.argv[1], Path(sys.argv[2]), json.loads(sys.argv[3])
-import spada
-# Pin the bridge to the locked SpaDA package, never a sibling checkout.
-os.environ["SPADA_ROOT"] = str(Path(spada.__file__).resolve().parents[1])
-sys.path.insert(0, verif)
-import spada_bridge as bridge
-from spada.syntax.spatial_ir import irnodes as ir
-kernel = bridge.decode(json.loads((directory / "ir.json").read_text()))
-if not isinstance(kernel, ir.Kernel):
-    raise SystemExit("IR root is not a Kernel")
-files = bridge.lower(kernel, {}, **options)
-names = []
-for file in files:
-    path = Path(file.filename)
-    if path.name != file.filename or path.suffix != ".csl" or path.name.startswith("."):
-        raise SystemExit(f"unsafe backend filename: {file.filename!r}")
-    (directory / path).write_text(file.code)
-    names.append(path.name)
-source = None
-for dist in Path(spada.__file__).resolve().parents[1].glob("spada-*.dist-info/direct_url.json"):
-    source = json.loads(dist.read_text()).get("url")
-(directory / "lowered.json").write_text(json.dumps({"csl": sorted(names), "spada_source": source}))
+try:
+    import spada
+    # Pin the bridge to the locked SpaDA package, never a sibling checkout.
+    os.environ["SPADA_ROOT"] = str(Path(spada.__file__).resolve().parents[1])
+    sys.path.insert(0, verif)
+    import spada_bridge as bridge
+    from spada.syntax.spatial_ir import irnodes as ir
+    kernel = bridge.decode(json.loads((directory / "ir.json").read_text()))
+    if not isinstance(kernel, ir.Kernel):
+        raise SystemExit("IR root is not a Kernel")
+    files = bridge.lower(kernel, {}, **options)
+    names = []
+    for file in files:
+        path = Path(file.filename)
+        if path.name != file.filename or path.suffix != ".csl" or path.name.startswith("."):
+            raise SystemExit(f"unsafe backend filename: {file.filename!r}")
+        (directory / path).write_text(file.code)
+        names.append(path.name)
+    source = None
+    for dist in Path(spada.__file__).resolve().parents[1].glob("spada-*.dist-info/direct_url.json"):
+        source = json.loads(dist.read_text()).get("url")
+    (directory / "lowered.json").write_text(json.dumps({"csl": sorted(names), "spada_source": source}))
+except Exception as error:
+    sys.stdout.flush()
+    traceback.print_exc()
+    frames = [frame.name for frame in traceback.extract_tb(error.__traceback__)]
+    tmp = directory / "lower_error.json.tmp"
+    tmp.write_text(json.dumps({"type": type(error).__name__, "message": str(error), "frames": frames}))
+    os.replace(tmp, directory / "lower_error.json")
+    raise SystemExit(1)
 """
 
 
@@ -165,7 +181,7 @@ def build(ir: dict, directory: Path, shape: tuple[int, int, int]) -> None:
 
     tmp = _private_tmp(directory / ".tmp")
     try:
-        outcome = _run([sys.executable, "-B", "-I", "-c", LOWER_SCRIPT, str(VERIF), str(directory),
+        outcome = _run([sys.executable, "-B", "-I", "-u", "-c", LOWER_SCRIPT, str(VERIF), str(directory),
                         json.dumps(LOWERING)], cwd=directory,
                        env=_environment(tmp, {"WSE_ARCH": ARCH, "HOME": str(tmp)}),
                        timeout=LOWER_TIMEOUT, log=directory / "lower.log")
@@ -174,9 +190,7 @@ def build(ir: dict, directory: Path, shape: tuple[int, int, int]) -> None:
     manifest["seconds"]["lower"] = outcome["seconds"]
     lowered = directory / "lowered.json"
     if outcome["returncode"] != 0 or outcome["reason"] or not lowered.exists():
-        # The exception line only; the traceback (with backend paths) stays in lower.log.
-        last = (_tail(directory / "lower.log", 2000).strip().splitlines() or [""])[-1]
-        _fail(directory, manifest, "lower", f"{_describe(outcome)}: {last[:500]}", directory / "lower.log")
+        _fail(directory, manifest, "lower", _lower_error(directory, outcome), directory / "lower.log")
     info = json.loads(lowered.read_text())
     manifest["spada_source"] = info["spada_source"]
     sources = {name: (directory / name).read_text() for name in info["csl"]}
@@ -682,6 +696,48 @@ def _host_messages(log: Path) -> str:
     lines = [line for line in text.splitlines()
              if line.strip() and not line.startswith(("[INFO]", "INFO:"))]
     return "\n".join(lines)[-2000:]
+
+
+def _sanitize_error(text: str, limit: int = 300) -> str:
+    return HOST_PATH.sub("<path>", " ".join(text.split()))[:limit]
+
+
+def _lower_error(directory: Path, outcome: dict) -> str:
+    """Summarize a lowering failure without trailing buffered Stats or host paths."""
+    log_path = directory / "lower.log"
+    info = _read_json(directory / "lower_error.json")
+    exc_type: str | None = None
+    exc_msg: str | None = None
+    frames: list[str] = []
+    if isinstance(info, dict) and isinstance(info.get("type"), str) and isinstance(info.get("message"), str):
+        exc_type = info["type"]
+        exc_msg = info["message"]
+        if isinstance(info.get("frames"), list):
+            frames = [frame for frame in info["frames"] if isinstance(frame, str)]
+    tail = ""
+    if exc_type is None:
+        tail = _tail(log_path, 8192)
+        lines = [line.strip() for line in tail.splitlines() if line.strip()]
+        for line in reversed(lines):
+            if EXCEPTION_LINE.match(line):
+                exc_type, _, exc_msg = line.partition(":")
+                exc_msg = exc_msg.strip()
+                break
+        if exc_type is None:
+            if outcome["reason"]:
+                return _describe(outcome)
+            summary = _sanitize_error(lines[-1] if lines else "")
+            return f"{_describe(outcome)}: {summary}" if summary else _describe(outcome)
+    headline = f"{exc_type}: {_sanitize_error(exc_msg or '')}".rstrip(": ")
+    guidance = None
+    if (exc_type == "ValueError" and "Cannot evaluate non-constant" in (exc_msg or "")
+            and ("emit_assignment" in frames or "emit_assignment" in tail)):
+        guidance = LOWER_GUIDANCE_INDEX
+    elif (exc_type == "SyntaxError"
+          and "overlapping" in (exc_msg or "").lower()
+          and "subgrid" in (exc_msg or "").lower()):
+        guidance = LOWER_GUIDANCE_OVERLAP
+    return f"{_describe(outcome)}: {headline} {guidance}" if guidance else f"{_describe(outcome)}: {headline}"
 
 
 def _describe(outcome: dict) -> str:

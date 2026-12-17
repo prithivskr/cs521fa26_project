@@ -65,7 +65,7 @@ FAKE = textwrap.dedent(r'''
     if mode == 'usage':
         print('usage error', file=sys.stderr); sys.exit(2)
     work.mkdir(parents=True)
-    endpoint = {'transport': 'openai', 'cf_cli': False, 'model': '@cf/zai-org/glm-5.3',
+    endpoint = {'transport': 'openai', 'model': '@cf/zai-org/glm-5.3',
                 'host': 'cloudflare-workers-ai'}
     manifest = {'work': str(work), 'settings': {'endpoint': endpoint}, 'steps': {}}
     write(work / 'manifest.json', manifest)
@@ -336,6 +336,9 @@ class DriverTest(unittest.TestCase):
         self.assertFalse(benchmark.credentials_ok('openai', {'CLOUDFLARE_ACCOUNT_ID': 'acct'}))
         self.assertTrue(benchmark.credentials_ok('openai', {'OPENAI_BASE_URL': 'http://x', 'OPENAI_API_KEY': 'k'}))
         self.assertFalse(benchmark.credentials_ok('cf', {'OPENAI_API_KEY': 'k'}))
+        self.assertFalse(benchmark.credentials_ok('claude', env))
+        for transport in ('auto', 'claude'):
+            self.assertTrue(benchmark.credentials_ok(transport, {'CLAUDE_CODE_OAUTH_TOKEN': 'token'}))
         self.init({'2,3,2-serial': ['ok']})
         driver = self.driver()
         self.assertNotIn('TEST_API_TOKEN', driver.child_env(self.tmp / 'a'))

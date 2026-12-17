@@ -25,9 +25,12 @@ WORKDIR /home/compiler
 ENV HOME=/home/compiler USER=compiler UV_OFFLINE=1
 USER 1000:1000
 
-# Supply --build-context sdk=/directory/containing/the/archive. Install the
-# pinned SDK, but don't keep a second multi-GB copy of its SIF in the layer.
+# --build-context sdk=DIR overrides this empty stage. Without it BuildKit
+# would interpret an undeclared "sdk" as docker.io/library/sdk:latest.
+FROM scratch AS sdk
+
 FROM base AS full
+# Select only the archive, not every file in the client's SDK directory.
 RUN --mount=type=bind,from=sdk,source=cerebras-sdk.tar.gz,target=/tmp/cerebras-sdk.tar.gz \
     archive=$(nix-store --add-fixed sha256 /tmp/cerebras-sdk.tar.gz) && \
     nix print-dev-env . > /etc/compiler-env && \

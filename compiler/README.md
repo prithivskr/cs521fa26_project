@@ -12,9 +12,11 @@ See [`DESIGN.md`](DESIGN.md) for the full trust boundary, proof-gate invariants,
 
 From the repository root, use Docker with BuildKit. No host Nix install is needed.
 Put the [Cerebras SDK 2.10.1](https://www.cerebras.ai/developers/sdk-request)
-archive in a separate directory as `cerebras-sdk.tar.gz`. The full image installs
-the hash-pinned SDK and locked Python packages at build time. No archive mount or
-dependency downloads are needed at launch.
+archive in a directory **by itself** as `cerebras-sdk.tar.gz`. Pass that directory
+as the `sdk` build context, not your home directory, the repo, or `/nix/store`.
+Expect about 3.43 GB for the initial SDK transfer. The default `full` image
+installs the hash-pinned SDK and locked Python packages at build time. No archive
+mount or dependency downloads are needed at launch.
 
 ```bash
 docker build --build-context sdk=/path/to/sdk-directory -t spada-compiler:full .
@@ -44,7 +46,7 @@ docker run --rm spada-compiler:proofs ./compiler/run public --spec compiler/exam
 ### Publishing to Docker Hub
 
 **Do not redistribute the full image without written permission from Cerebras.**
-To publish the SDK-free image built above:
+Set `DOCKERHUB_USER` to your Docker Hub username to publish the SDK-free image built above:
 
 ```bash
 docker login
@@ -104,10 +106,32 @@ Full staging logs, workspaces, and candidate archives are recorded under `compil
    - `OPENAI_REASONING_EFFORT` — optional (`low`, `medium`, `high`, or `none`/`off` to omit)
 2. **Cloudflare Workers AI REST** (selected when `CLOUDFLARE_API_TOKEN` is set without `OPENAI_BASE_URL`):
    - `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, optional `OPENAI_MODEL` (default `@cf/zai-org/glm-5.3`)
-3. **Cloudflare CLI** (`--transport cf`, or default when no API key is set):
+3. **Claude Code subscription** (`--transport claude`, or `CLAUDE_CODE_OAUTH_TOKEN` when neither API route above is configured).
+4. **Cloudflare CLI** (`--transport cf`, or default when no other credentials are set):
    - Requires `bun` on `PATH`, prior `bunx cf auth login`, and `CLOUDFLARE_ACCOUNT_ID`
 
 Credentials stay inside the inference client; proof, lowering, `cslc`, and simulator subprocesses run with a scrubbed allow-listed environment.
+
+### Claude Code subscription
+
+For accounts authorized to use subscription credentials with this compiler, generate a
+[setup token](https://code.claude.com/docs/en/authentication#generate-a-long-lived-token)
+once with `claude setup-token`. In Bash, paste it at the hidden prompt, not into a command:
+
+```bash
+read -rsp 'Claude setup token: ' CLAUDE_CODE_OAUTH_TOKEN; echo
+export CLAUDE_CODE_OAUTH_TOKEN
+./compiler/run compile compiler/examples/PingDouble.v \
+  --transport claude --model claude-fable-5-2 \
+  --tokens 200000 --launches 10 --seconds 1800 -o ./ping_claude
+```
+
+`--transport claude` on `compile` or `search` sends the compiler's native tools directly
+to Anthropic Messages. It never uses a gateway or falls back to an API key, even if
+other providers are configured. `--model` overrides `ANTHROPIC_MODEL` (default
+`claude-fable-5-2`); `anthropic/claude-fable-5.2` also works. The search budget
+counts input, cache writes, cache reads and output. Renew an expired or revoked
+token with `claude setup-token`. For Docker, pass `-e CLAUDE_CODE_OAUTH_TOKEN` at runtime.
 
 ### Job Bounds (`compile`)
 

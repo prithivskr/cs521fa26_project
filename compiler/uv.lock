@@ -292,6 +292,7 @@ name = "spada-optimizer"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "httpx" },
     { name = "numpy" },
     { name = "openai" },
     { name = "pyelftools" },
@@ -300,6 +301,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "httpx", specifier = ">=0.28,<1" },
     { name = "numpy" },
     { name = "openai", specifier = ">=2,<3" },
     { name = "pyelftools", specifier = ">=0.32" },

@@ -152,6 +152,29 @@ class Endpoint(unittest.TestCase):
         self.assertEqual(custom['model'], 'm')
         self.assertNotIn(secret, json.dumps(custom))
 
+    def test_claude_subscription_isolated_from_api_keys(self):
+        token = 'sk-ant-oat01-cli-test'
+        env = {'CLAUDE_CODE_OAUTH_TOKEN': f' {token}\n', 'ANTHROPIC_MODEL': 'anthropic/claude-opus-4.8'}
+        selected = cli.endpoint('auto', None, env)
+        self.assertEqual((selected['transport'], selected['model']), ('claude', 'claude-opus-4-8'))
+        env.update(OPENAI_BASE_URL='https://example.invalid/v1', OPENAI_API_KEY='unrelated-api-key')
+        self.assertEqual(cli.endpoint('auto', 'gpt-test', env)['transport'], 'openai')
+        chosen = cli.endpoint('claude', 'claude-sonnet-4-6', env)
+        self.assertEqual(chosen['host'], 'https://api.anthropic.com/v1/messages')
+        self.assertEqual(chosen['model'], 'claude-sonnet-4-6')
+        self.assertNotIn(token, json.dumps(chosen))
+        self.assertNotIn(token, cli.redact(f'invalid {token}', env))
+        with self.assertRaises(cli.Usage):
+            cli.endpoint('claude', 'gpt-test', env)
+
+    def test_claude_never_falls_back_to_api_credentials(self):
+        for token in (None, '', 'sk-ant-api03-not-oauth', 'sk-ant-oat01-whitespace here'):
+            env = {'OPENAI_API_KEY': 'unrelated-api-key', 'CLOUDFLARE_ACCOUNT_ID': 'abc123'}
+            if token is not None:
+                env['CLAUDE_CODE_OAUTH_TOKEN'] = token
+            with self.subTest(token=token), self.assertRaisesRegex(cli.Usage, 'claude setup-token'):
+                cli.endpoint('claude', None, env)
+
     def test_fail_closed(self):
         for transport, environ in (
                 ('cf', {**self.ACCOUNT, 'OPENAI_API_KEY': 'k' * 12}),
@@ -632,7 +655,7 @@ class CompileCommand(unittest.TestCase):
 
         with mock.patch.object(cli, 'WORK', self.root), \
                 mock.patch.object(cli, 'prepare_rocq_spec', fake_prepare_rocq_spec), \
-                mock.patch.object(cli, 'endpoint', return_value={'transport': 'openai', 'cf_cli': False,
+                mock.patch.object(cli, 'endpoint', return_value={'transport': 'openai',
                                                                  'model': 'gpt-test', 'host': 'https://api.example/v1'}), \
                 mock.patch.object(cli, '_search_arm', fake_search_arm), \
                 mock.patch('agentic.evaluate.compare', fake_compare), \

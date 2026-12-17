@@ -8,9 +8,13 @@
 !compiler/*.py
 !compiler/*.v
 !compiler/README.md
-!compiler/agentic/**/*.py
+!compiler/agentic/*.py
+!compiler/agentic/jobs/*.py
+!compiler/agentic/jobs/matmul/*.py
 !compiler/examples/*.v
 !compiler/tests/*.py
 !compiler/tests/fixtures/*.ltac
 !verif/*.v
+!verif/*.ml
+!verif/Full.mk
 !verif/spada_bridge.py

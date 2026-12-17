@@ -8,6 +8,9 @@ import threading
 import time
 from types import SimpleNamespace
 import unittest
+from unittest import mock
+
+import httpx
 
 from agentic import search as S
 
@@ -542,6 +545,86 @@ class ArchiveTest(unittest.TestCase):
         self.assertIn('w0.1', a.notice(1, 0)[0])
 
 
+class ClaudeSubscriptionTest(unittest.TestCase):
+    token = 'sk-ant-oat01-transport-test'
+
+    def search(self, handler, **kwargs):
+        env = {'CLAUDE_CODE_OAUTH_TOKEN': f' {self.token}\n',
+               'OPENAI_BASE_URL': 'https://other.invalid/', 'OPENAI_API_KEY': SECRET,
+               'ANTHROPIC_API_KEY': 'unrelated-api-key', 'ANTHROPIC_BASE_URL': 'https://other.invalid/'}
+        transport = httpx.MockTransport(handler)
+        with mock.patch.dict('os.environ', env, clear=True), \
+                mock.patch.object(httpx.AsyncHTTPTransport, 'handle_async_request', transport.handle_async_request):
+            return run(transport='claude', model='anthropic/claude-sonnet-4.6', **kwargs)
+
+    def test_tool_results_truncation_and_cached_token_budget(self):
+        requests = []
+        submit_input = {'revision': 3, 'root': 'main', 'hypothesis': 'h', 'prediction': 'p'}
+
+        def respond(request):
+            requests.append(request)
+            if len(requests) == 1:
+                # Partial calls at the output limit must not spend a launch.
+                content = [{'type': 'tool_use', 'id': 'partial', 'name': 'submit', 'input': submit_input}]
+                reason = 'max_tokens'
+            elif len(requests) == 2:
+                content = [{'type': 'text', 'text': 'Checking both.'},
+                           {'type': 'tool_use', 'id': 'a', 'name': 'inspect', 'input': {'subject': 'contract'}},
+                           {'type': 'tool_use', 'id': 'b', 'name': 'inspect', 'input': {'subject': 'syntax'}}]
+                reason = 'tool_use'
+            else:
+                content = [{'type': 'tool_use', 'id': 's', 'name': 'submit', 'input': submit_input}]
+                reason = 'tool_use'
+            return httpx.Response(200, json={
+                'id': 'msg_test', 'model': 'claude-sonnet-4-6', 'stop_reason': reason, 'content': content,
+                'usage': {'input_tokens': 3, 'cache_creation_input_tokens': 5,
+                          'cache_read_input_tokens': 7, 'output_tokens': 11}})
+
+        sessions = Sessions(measured)
+        result, directory = self.search(respond, session_factory=sessions, launches=1)
+        self.assertEqual(result['best_id'], 'w0-r3')
+        self.assertEqual(result['stats']['tokens']['used'], 78)
+        self.assertEqual(result['stats']['truncated_turns'], 1)
+        self.assertEqual(len(requests), 3)
+        for request in requests:
+            self.assertEqual(str(request.url), 'https://api.anthropic.com/v1/messages')
+            self.assertEqual(request.headers['authorization'], f'Bearer {self.token}')
+            self.assertNotIn('x-api-key', request.headers)
+            self.assertIn('oauth-2025-04-20', request.headers['anthropic-beta'])
+            self.assertEqual(request.headers['x-app'], 'cli')
+        bodies = [json.loads(request.content) for request in requests]
+        self.assertEqual([b['tool_choice']['type'] for b in bodies], ['any', 'any', 'auto'])
+        self.assertEqual(bodies[0]['model'], 'claude-sonnet-4-6')
+        self.assertEqual(bodies[0]['max_tokens'], 1000)
+        self.assertEqual(bodies[0]['tools'][0]['input_schema'], TOOLS[0]['function']['parameters'])
+        self.assertIn('Claude Code', bodies[0]['system'][0]['text'])
+        self.assertEqual(bodies[0]['system'][1]['text'], 'You compile kernels.')
+        assistant, user = bodies[-1]['messages'][-2:]
+        self.assertEqual(assistant['content'][1]['input'], {'subject': 'contract'})
+        self.assertEqual(user['role'], 'user')
+        self.assertEqual([r['tool_use_id'] for r in user['content']], ['a', 'b'])
+        self.assertIn('subject syntax', user['content'][1]['content'])
+        self.assertNotIn(SECRET, json.dumps(bodies))
+        self.assertNotIn(self.token, (directory / 'records' / 'workers' / 'w000' / 'requests.jsonl').read_text())
+
+    def test_auth_failures_and_redirects_stop_without_spending_or_leaking(self):
+        for status in (401, 403, 307):
+            requests = []
+
+            def reject(request):
+                requests.append(request)
+                return httpx.Response(status, text=self.token, headers={'location': 'https://other.invalid/'})
+
+            directory = fresh()
+            with self.subTest(status=status), self.assertRaisesRegex(S.EndpointError, f'HTTP {status}'):
+                self.search(reject, session_factory=Sessions(), directory=directory)
+            self.assertEqual(len(requests), 1)
+            result = json.loads((directory / 'search.json').read_text())
+            self.assertEqual(result['stats']['tokens']['used'], 0)
+            self.assertNotIn(self.token, json.dumps(result))
+            self.assertNotIn(self.token, (directory / 'records' / 'events.jsonl').read_text())
+
+
 class ConfigTest(unittest.TestCase):
     def test_endpoint_resolution_fails_closed(self):
         with self.assertRaises(ValueError):
@@ -549,7 +632,7 @@ class ConfigTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             S.endpoint_from_environ(environ={'CLOUDFLARE_API_TOKEN': SECRET})
         with self.assertRaises(ValueError):
-            S.endpoint_from_environ(cf_cli=True, environ={'OPENAI_API_KEY': SECRET})
+            S.endpoint_from_environ(transport='cf', environ={'OPENAI_API_KEY': SECRET})
         env = {'CLOUDFLARE_ACCOUNT_ID': 'abc123', 'CLOUDFLARE_API_TOKEN': SECRET}
         e = S.endpoint_from_environ(environ=env)
         self.assertEqual((e.model, e.label, e.secrets), (S.DEFAULT_MODEL, 'cloudflare-workers-ai', (SECRET,)))
@@ -560,10 +643,10 @@ class ConfigTest(unittest.TestCase):
             'OPENAI_BASE_URL': 'https://user:hunter22@proxy.local/v1?key=querysecret1', 'OPENAI_API_KEY': SECRET})
         self.assertTrue({'hunter22', 'querysecret1', SECRET} <= set(e.secrets))
         with self.assertRaises(ValueError):
-            S.endpoint_from_environ(cf_cli=True, environ={})
+            S.endpoint_from_environ(transport='cf', environ={})
         with self.assertRaises(ValueError):
-            S.endpoint_from_environ(cf_cli=True, model='gpt', environ={'CLOUDFLARE_ACCOUNT_ID': 'abc'})
-        e = S.endpoint_from_environ(cf_cli=True, environ={
+            S.endpoint_from_environ(transport='cf', model='gpt', environ={'CLOUDFLARE_ACCOUNT_ID': 'abc'})
+        e = S.endpoint_from_environ(transport='cf', environ={
             'OPENAI_MODEL': '@cf/x', 'CLOUDFLARE_ACCOUNT_ID': 'abc123'})
         self.assertEqual(e.model, '@cf/x')
         self.assertIsNotNone(e.request_bytes)
@@ -591,7 +674,7 @@ class ConfigTest(unittest.TestCase):
 
     def test_scrubbed_environ(self):
         env = {'PATH': '/bin', 'OPENAI_API_KEY': 'k', 'CLOUDFLARE_API_TOKEN': 't', 'OPENAI_BASE_URL': 'u',
-               'GITHUB_TOKEN': 'g', 'HOME': '/h'}
+               'GITHUB_TOKEN': 'g', 'CLAUDE_CODE_OAUTH_TOKEN': 'sk-ant-oat01-test', 'HOME': '/h'}
         self.assertEqual(S.scrubbed_environ(env), {'PATH': '/bin', 'HOME': '/h'})
 
     def test_schema_validation(self):

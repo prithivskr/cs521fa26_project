@@ -58,9 +58,10 @@ SECRET_ENV = re.compile(r'API_KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|ACCOUNT')
 # Environment sets that let `./run search` resolve its endpoint (see agentic/__main__.endpoint).
 CREDENTIAL_SETS = {
     'cf': (('CLOUDFLARE_ACCOUNT_ID',),),
+    'claude': (('CLAUDE_CODE_OAUTH_TOKEN',),),
     'openai': (('OPENAI_BASE_URL', 'OPENAI_API_KEY'), ('CLOUDFLARE_ACCOUNT_ID', 'OPENAI_API_KEY'),
                ('CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN')),
-    'auto': (('CLOUDFLARE_ACCOUNT_ID',), ('OPENAI_BASE_URL', 'OPENAI_API_KEY'),
+    'auto': (('CLAUDE_CODE_OAUTH_TOKEN',), ('CLOUDFLARE_ACCOUNT_ID',), ('OPENAI_BASE_URL', 'OPENAI_API_KEY'),
              ('CLOUDFLARE_ACCOUNT_ID', 'OPENAI_API_KEY'), ('CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN')),
 }
 POLL = 5.0
@@ -120,7 +121,7 @@ class Scrubber:
 
     def __init__(self, environ=None):
         env = os.environ if environ is None else environ
-        self.secrets = sorted({v for k, v in env.items() if SECRET_ENV.search(k) and len(v) >= 6},
+        self.secrets = sorted({v.strip() for k, v in env.items() if SECRET_ENV.search(k) and len(v.strip()) >= 6},
                               key=len, reverse=True)
         home = str(Path.home())
         self.user = Path(home).name
@@ -1205,7 +1206,7 @@ def parser() -> argparse.ArgumentParser:
     init.add_argument('--launches', type=int, default=CAPS['launches'])
     init.add_argument('--seconds', type=float, default=CAPS['seconds'])
     init.add_argument('--repeats', type=int, default=5)
-    init.add_argument('--transport', choices=('auto', 'cf', 'openai'), default='auto')
+    init.add_argument('--transport', choices=tuple(CREDENTIAL_SETS), default='auto')
     init.add_argument('--model')
     init.add_argument('--call-timeout', type=float, default=600.0)
     init.add_argument('--max-output', type=int, default=16384)

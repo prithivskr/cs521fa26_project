@@ -3,6 +3,7 @@ name = "spada-optimizer"
 version = "0.1.0"
 requires-python = ">=3.13,<3.14"
 dependencies = [
+    "httpx>=0.28,<1",
     "numpy",
     "openai>=2,<3",
     "pyelftools>=0.32",

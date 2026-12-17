@@ -122,6 +122,7 @@ def _source_key(path: Path) -> str:
 
 
 def _provenance(extra_files: tuple[Path, ...] = ()) -> dict:
+    from .search import scrubbed_environ
     files = sorted(
         {p.resolve() for pattern in SOURCES for p in ROOT.glob(pattern) if p.is_file()}
         | {p.resolve() for p in extra_files if p.is_file()}
@@ -131,11 +132,12 @@ def _provenance(extra_files: tuple[Path, ...] = ()) -> dict:
         'sources': {_source_key(p): _sha256(p) for p in files},
     }
     try:
+        env = scrubbed_environ()
         head = subprocess.run(['git', '-C', str(ROOT.parent), 'rev-parse', 'HEAD'],
-                              capture_output=True, text=True, timeout=20, check=True)
+                              capture_output=True, text=True, timeout=20, check=True, env=env)
         dirty = subprocess.run(['git', '-C', str(ROOT.parent), 'status', '--porcelain', '--',
                                 'compiler', 'verif', 'flake.nix', 'flake.lock', 'nix'],
-                               capture_output=True, text=True, timeout=20, check=True)
+                               capture_output=True, text=True, timeout=20, check=True, env=env)
         record['git'] = {'head': head.stdout.strip(), 'dirty': bool(dirty.stdout.strip())}
     except (OSError, subprocess.SubprocessError):
         record['git'] = None
@@ -292,20 +294,18 @@ def endpoint(transport: str, model: str | None, environ=os.environ) -> dict:
     custom = bool(environ.get('OPENAI_BASE_URL') or environ.get('OPENAI_API_KEY'))
     rest = bool(environ.get('CLOUDFLARE_API_TOKEN'))
     if transport == 'auto':
-        transport = 'openai' if custom or rest else 'cf'
-    if transport == 'cf' and custom:
-        raise Usage('--transport cf cannot be combined with OPENAI_BASE_URL/OPENAI_API_KEY; unset them')
-    if transport == 'cf' and not environ.get('CLOUDFLARE_ACCOUNT_ID'):
-        raise Usage('--transport cf needs CLOUDFLARE_ACCOUNT_ID (see bunx cf auth whoami --json)')
-    if transport == 'cf' and not (model or environ.get('OPENAI_MODEL') or DEFAULT_MODEL).startswith('@cf/'):
-        raise Usage('--transport cf needs a Workers AI model ID starting with @cf/')
+        if custom or rest:
+            transport = 'openai'
+        elif 'CLAUDE_CODE_OAUTH_TOKEN' in environ:
+            transport = 'claude'
+        else:
+            transport = 'cf'
     from .search import endpoint_from_environ
     try:  # builds the client offline: fails before any expensive step
-        resolved = endpoint_from_environ(cf_cli=transport == 'cf', model=model, environ=environ)
+        resolved = endpoint_from_environ(transport=transport, model=model, environ=environ)
     except ValueError as exc:
         raise Usage(str(exc)) from None
-    return {'transport': transport, 'cf_cli': transport == 'cf', 'model': resolved.model,
-            'host': resolved.label}
+    return {'transport': transport, 'model': resolved.model, 'host': resolved.label}
 
 
 # ---------------------------------------------------------------------------
@@ -527,7 +527,7 @@ async def _search_arm(args, job: CompiledJob, strategy: str, arm: Path, model: d
             system=prompt(job, feedback=args.feedback, optimize=seed is not None),
             tools=campaign.tools,
             session_factory=campaign, tokens=args.tokens, launches=args.launches,
-            seconds=args.seconds, cf_cli=model['cf_cli'], model=model['model'],
+            seconds=args.seconds, transport=model['transport'], model=model['model'],
             call_timeout=args.call_timeout, max_output=args.max_output,
             context_tokens=args.context_tokens)
     except Exception as exc:  # recorded and reported; a measured winner still stands
@@ -536,13 +536,14 @@ async def _search_arm(args, job: CompiledJob, strategy: str, arm: Path, model: d
         result.setdefault('stop_reason', 'error')
         # Prefer Search's already-redacted record; an endpoint error may echo credentials.
         result['error'] = result.get('error') or redact(f'{type(exc).__name__}: {exc}')[:2000]
+        _log(f'{strategy}: {result["error"]}')
     return result, campaign.best(), campaign.stats()
 
 
 def redact(text: str, environ=os.environ) -> str:
     from .search import SECRET_NAMES
     for name in (*SECRET_NAMES, 'CLOUDFLARE_ACCOUNT_ID'):
-        value = environ.get(name) or ''
+        value = (environ.get(name) or '').strip()
         if len(value) >= 4:
             text = text.replace(value, '<redacted>')
     text = re.sub(r'//[^/@\s]+@', '//<redacted>@', text)
@@ -1100,9 +1101,11 @@ def _add_search_args(
                      help='elapsed seconds per arm (env: SPADA_SECONDS on compile)')
     sub.add_argument('--repeats', type=_bounded(int, 1, 20), default=default_repeats,
                      help='fresh timing samples in final validation')
-    sub.add_argument('--transport', choices=('auto', 'cf', 'openai'), default='auto',
-                     help='cf = bunx cf ai run; openai = OPENAI_BASE_URL or the Workers AI REST endpoint')
-    sub.add_argument('--model', help=f'model ID (default OPENAI_MODEL or {DEFAULT_MODEL})')
+    sub.add_argument('--transport', choices=('auto', 'cf', 'openai', 'claude'), default='auto',
+                     help='claude = Claude Code subscription (CLAUDE_CODE_OAUTH_TOKEN); cf = bunx cf ai run; '
+                          'openai = OPENAI_BASE_URL or Workers AI REST')
+    sub.add_argument('--model', help='model ID (Claude: ANTHROPIC_MODEL or claude-fable-5-2; '
+                                     f'otherwise OPENAI_MODEL or {DEFAULT_MODEL})')
     sub.add_argument('--call-timeout', type=_bounded(float, 1, 3600),
                      default=bound_default('SPADA_CALL_TIMEOUT', float, 1, 3600, 600.0))
     sub.add_argument('--max-output', type=_bounded(int, 2048, 131072),

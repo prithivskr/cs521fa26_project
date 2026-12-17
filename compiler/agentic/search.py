@@ -2,7 +2,7 @@
 
 The controller owns every authoritative record: the conversation sent to the
 model, the candidate archive, the ranking and the budget ledger. The model only
-emits native Chat Completions tool calls; there is no text-action parser.
+emits native tool calls; there is no text-action parser.
 """
 
 import asyncio
@@ -27,7 +27,7 @@ from urllib.parse import parse_qsl, urlsplit
 STRATEGIES = ('serial', 'independent', 'shared')
 DEFAULT_MODEL = '@cf/zai-org/glm-5.3'
 CLOUDFLARE_BASE = 'https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1'
-SECRET_NAMES = ('OPENAI_API_KEY', 'CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_API_KEY')
+SECRET_NAMES = ('OPENAI_API_KEY', 'CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN')
 LOG = logging.getLogger('agentic.search')
 
 _TOOL_NAME = re.compile(r'[A-Za-z0-9_-]{1,64}')
@@ -67,11 +67,12 @@ class Endpoint:
     label: str
     secrets: tuple[str, ...] = ()
     request_bytes: int | None = None
+    aclose: Callable[[], Awaitable[None]] | None = None
 
 
 def _secrets(env) -> tuple[str, ...]:
     """Every credential value the controller could see, longest first, for redaction."""
-    values = [v for k in SECRET_NAMES if len(v := env.get(k) or '') >= 8]
+    values = [v for k in SECRET_NAMES if len(v := (env.get(k) or '').strip()) >= 8]
     if base := env.get('OPENAI_BASE_URL'):
         part = urlsplit(base)
         values += [v for v in (part.username, part.password) if v and len(v) >= 4]
@@ -103,27 +104,22 @@ def openai_endpoint(client, model: str, label: str, secrets: tuple[str, ...] = (
     return Endpoint(call, model, label, secrets)
 
 
-def endpoint_from_environ(*, cf_cli: bool = False, model: str | None = None, environ=None,
+def endpoint_from_environ(*, transport: str = 'openai', model: str | None = None, environ=None,
                           max_retries: int = 0) -> Endpoint:
-    """Resolve the model endpoint without mutating the process environment.
-
-    OPENAI_MODEL overrides the default Workers AI model. With `cf_cli` the
-    logged-in `bunx cf` session is used through `agentic.cloudflare.complete`.
-    Otherwise OPENAI_BASE_URL/OPENAI_API_KEY override the Cloudflare REST
-    endpoint (CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN). A custom base URL
-    requires OPENAI_API_KEY: Cloudflare credentials never go to custom URLs.
-    SDK retries default to 0: the controller retries itself and charges every attempt.
-    """
+    """Build only the selected transport. The controller owns retries and charges every attempt."""
     env = os.environ if environ is None else environ
-    model = model or env.get('OPENAI_MODEL') or DEFAULT_MODEL
     secrets = _secrets(env)
-    if cf_cli:
+    if transport == 'claude':
+        from .claude import subscription
+        return subscription(model, env, secrets)
+    model = model or env.get('OPENAI_MODEL') or DEFAULT_MODEL
+    if transport == 'cf':
         if env.get('OPENAI_BASE_URL') or env.get('OPENAI_API_KEY'):
-            raise ValueError('cf_cli ignores OPENAI_BASE_URL/OPENAI_API_KEY; unset them or disable cf_cli')
+            raise ValueError('--transport cf cannot be combined with OPENAI_BASE_URL/OPENAI_API_KEY; unset them')
         if not re.fullmatch(r'[0-9A-Za-z]+', env.get('CLOUDFLARE_ACCOUNT_ID') or ''):
-            raise ValueError('cf_cli needs CLOUDFLARE_ACCOUNT_ID (see bunx cf auth whoami --json)')
+            raise ValueError('--transport cf needs CLOUDFLARE_ACCOUNT_ID (see bunx cf auth whoami --json)')
         if not model.startswith('@cf/'):
-            raise ValueError('cf_cli needs a Workers AI model ID starting with @cf/')
+            raise ValueError('--transport cf needs a Workers AI model ID starting with @cf/')
         from . import cloudflare
 
         async def call(*, messages, tools, tool_choice, max_tokens, timeout):
@@ -133,6 +129,8 @@ def endpoint_from_environ(*, cf_cli: bool = False, model: str | None = None, env
         # cloudflare.complete passes the body as one argv string (32 pages).
         limit = 32 * os.sysconf('SC_PAGE_SIZE') - 4096
         return Endpoint(call, model, 'bunx cf ai run', secrets, limit)
+    if transport != 'openai':
+        raise ValueError(f'unknown transport: {transport}')
     base, key = env.get('OPENAI_BASE_URL'), env.get('OPENAI_API_KEY')
     if base:
         if not key:
@@ -1083,7 +1081,7 @@ async def _slot(run: _Run, index: int) -> str:
 
 async def search(*, strategy: str, workers: int, directory: Path, system: str, tools: list[dict],
                  session_factory: Callable, tokens: int = 500_000, launches: int = 50,
-                 seconds: float = 7200.0, cf_cli: bool = False, model: str | None = None,
+                 seconds: float = 7200.0, transport: str | None = None, model: str | None = None,
                  endpoint: Endpoint | None = None,
                  call_timeout: float = 600.0, max_output: int = 16384, min_output: int = 2048,
                  context_tokens: int = 32_000, max_result_chars: int = 12_000,
@@ -1103,10 +1101,11 @@ async def search(*, strategy: str, workers: int, directory: Path, system: str, t
         raise ValueError('workers must be a positive integer, and exactly 1 for the serial strategy')
     if tokens <= 0 or launches < 0 or seconds <= 0 or min_output < 1 or max_output < min_output:
         raise ValueError('budgets must be positive and min_output <= max_output')
-    if endpoint is not None and (cf_cli or model):
-        raise ValueError('pass either endpoint, or cf_cli/model')
+    if endpoint is not None and (transport or model):
+        raise ValueError('pass either endpoint, or transport/model')
     tool_defs, schemas = normalize_tools(tools)
-    endpoint = endpoint or endpoint_from_environ(cf_cli=cf_cli, model=model)
+    owns_endpoint = endpoint is None
+    endpoint = endpoint or endpoint_from_environ(transport=transport or 'openai', model=model)
     head = math.ceil((_size([{'role': 'system', 'content': system}]) + _size(tool_defs) + 4096) / 3)
     if head + min_output > tokens or head > context_tokens // 2 or \
             (endpoint.request_bytes is not None and 3 * head > endpoint.request_bytes // 2):
@@ -1149,6 +1148,9 @@ async def search(*, strategy: str, workers: int, directory: Path, system: str, t
         for t in tasks:
             t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+    finally:
+        if owns_endpoint and endpoint.aclose is not None:
+            await endpoint.aclose()
     if run.inflight:  # only after a deadline, error or cancellation
         run.reap()
         if await run.drain(grace):

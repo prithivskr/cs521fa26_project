@@ -64,7 +64,7 @@ Job selection is uniform across `public`, `search`, `replay`, `diagnose`, `valid
 | `validate ARM [--spec PATH] [--repeats N]` | no | yes | Revalidate the frozen challenger and rerun the arm's selection policy in a new directory, e.g. after a crash. |
 | `scale [--repeats N] [--no-deep] [--write]` | no | yes | Workload qualification on the Matmul references alone; see [Workload qualification](#workload-qualification). Exit `0` if a speed workload was selected, `1` if none. |
 
-`search` (and `compile`) options, with defaults: `--strategy serial` (comma list of `serial`, `independent`, `shared`; arms run one after another with identical budgets), `--workers 4` (serial always uses 1; the others need at least 2), `--feedback deep` (`cycles`, `fast` or `deep`), `--tokens 500000`, `--launches 50`, `--seconds 7200` (per arm; these are also the maximums), `--repeats 3` (final validation timing samples), `--transport auto` (`cf` or `openai`), `--model` (default `OPENAI_MODEL`, else `@cf/zai-org/glm-5.3`), `--call-timeout 600`, `--max-output 16384` (tokens per call) and `--context-tokens 32000` (compaction threshold per conversation).
+`search` (and `compile`) options, with defaults: `--strategy serial` (comma list of `serial`, `independent`, `shared`; arms run one after another with identical budgets), `--workers 4` (serial always uses 1; the others need at least 2), `--feedback deep` (`cycles`, `fast` or `deep`), `--tokens 500000`, `--launches 50`, `--seconds 7200` (per arm; these are also the maximums), `--repeats 3` (final validation timing samples), `--transport auto` (`cf`, `openai` or `claude`), `--model` (see below), `--call-timeout 600`, `--max-output 16384` (tokens per call) and `--context-tokens 32000` (compaction threshold per conversation).
 
 Exit status is `0` when the command's gate passed, `1` when it failed or a run error was recorded, `2` for invalid usage or environment and `130` when interrupted. An interrupted run keeps its partial records but never validates or claims. For `search`, `0` means every arm completed without a run error. A loss, or no proved program, still exits `0`; read the verdict. A search refuses a directory that already holds search records, so every retry spends a fresh `--work`.
 
@@ -72,7 +72,7 @@ Exit status is `0` when the command's gate passed, `1` when it failed or a run e
 
 The default model is Z.ai's [GLM-5.3 on Workers AI](https://developers.cloudflare.com/workers-ai/models/glm-5.3/), `@cf/zai-org/glm-5.3`. It supports function calling. Workers AI lists it as requiring the Workers Paid plan or AI Gateway credits. Requests for this model set `reasoning_effort` to `low`; the model's default is `max`.
 
-`--transport auto` picks one of three routes and records only the transport, model and host, never a key.
+`--transport auto` picks one of four routes and records only the transport, model and host, never a key.
 
 1. **`bunx cf ai run`** (default when no credential variable is set) reuses an existing Cloudflare CLI login. The harness never reads the CLI's stored credentials. Log in once, list the accounts, and choose one:
 
@@ -85,6 +85,7 @@ The default model is Z.ai's [GLM-5.3 on Workers AI](https://developers.cloudflar
    The CLI passes the request as one command-line argument, which Linux limits to 32 pages (128 KiB with 4 KiB pages). The harness refuses larger requests rather than truncating them; use the REST route for long contexts.
 2. **Workers AI's [OpenAI-compatible endpoint](https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/)** when `CLOUDFLARE_API_TOKEN` is set: the OpenAI Python SDK's asynchronous Chat Completions client against `https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/ai/v1`. The token needs Workers AI access on that account.
 3. **Any OpenAI-compatible endpoint** when `OPENAI_BASE_URL` and `OPENAI_API_KEY` are set, with `OPENAI_MODEL` or `--model` naming the model. A custom base URL without `OPENAI_API_KEY` is refused, so Cloudflare credentials are never sent to a third-party URL. `--transport cf` with these variables set is a usage error.
+4. **[Claude Code subscription](README.md#claude-code-subscription)** when `CLAUDE_CODE_OAUTH_TOKEN` is set without API credentials. Use `--transport claude` to select it explicitly even with other credentials present. Only Anthropic Messages receives the token. `--model` overrides `ANTHROPIC_MODEL` (default `claude-fable-5-2`).
 
 ```bash
 # Route 2: Workers AI REST

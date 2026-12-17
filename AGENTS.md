@@ -199,6 +199,7 @@ End Spec.
 Rules for standalone specs:
 - Filename stem must be a valid Rocq identifier (`[A-Za-z_][A-Za-z0-9_']*`) and not collide with base `SpatialCSL` modules (`SpadaIR`, `SpadaSemantics`, `SpadaArithmetic`, `ReduceSpec`, `SpadaDataflow`, `ChainReduce`, `ChainReduceVariant`, `SpadaRaces`, `SpadaDeadlock`, `JobSpec`).
 - Module defaults to `Spec`; pass `--spec-module MyMod` otherwise.
+- `ExtFieldAt name length scalar role zero_init upload download` restricts host transfers to PE rectangles `Some (x, y, w, h)` (`None` = whole grid); cells outside the upload rectangle are scratch (modeled by `SymRun.std_valid`).
 - `ExtField` roles:
   - `Input` / `InOut`: uploaded by the host before launch.
   - `Output` / `InOut`: downloaded after launch (observed).

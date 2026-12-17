@@ -1,0 +1,70 @@
+diff -r a/layout.csl b/layout.csl
+--- a/layout.csl	2026-12-16 20:07:24.549483977 -0600
++++ b/layout.csl	2026-12-16 20:07:24.549483977 -0600
+@@ -83,4 +83,6 @@
+   @export_name("b", [*]f32, true);
+   @export_name("y", [*]f32, true);
+   @export_name("main", fn()void);
++  @export_name("__benchmark_start", [*]u16, true);
++  @export_name("__benchmark_stop", [*]u16, true);
+ }
+diff -r a/pe.csl b/pe.csl
+--- a/pe.csl	2026-12-16 20:07:24.549483977 -0600
++++ b/pe.csl	2026-12-16 20:07:24.549483977 -0600
+@@ -27,6 +27,11 @@
+ const gather_result_task_id:    local_task_id = @get_local_task_id(13);
+ 
+ const sys_mod = @import_module("<memcpy/memcpy>", memcpy_params);
++const timestamp = @import_module("<time>");
++var __benchmark_start: [3]u16;
++var __benchmark_stop: [3]u16;
++var __benchmark_start_ptr: [*]u16 = &__benchmark_start;
++var __benchmark_stop_ptr: [*]u16 = &__benchmark_stop;
+ 
+ // The default values of queue IDs and DSR IDs of collectives_2d are applied implicitly.
+ // See mpi_x and mpi_y of gemm-collectives_2d/pe.csl for default values of queue and DSR IDs.
+@@ -77,6 +82,8 @@
+ // Entrypoint into kernel
+ // PE (0,0) scatters `b` into tiles across the left column of PEs
+ fn main() void {
++  timestamp.enable_tsc();
++  timestamp.get_timestamp(&__benchmark_start);
+   mpi_x.init();
+   mpi_y.init();
+   px = mpi_x.pe_id;
+@@ -130,6 +137,8 @@
+ }
+ 
+ task f_exit() void {
++  timestamp.get_timestamp(&__benchmark_stop);
++  timestamp.disable_tsc();
+   sys_mod.unblock_cmd_stream();
+ }
+ 
+@@ -145,4 +154,6 @@
+   @export_symbol(ptr_b, "b");
+   @export_symbol(ptr_y, "y");
+   @export_symbol(main);
++  @export_symbol(__benchmark_start_ptr, "__benchmark_start");
++  @export_symbol(__benchmark_stop_ptr, "__benchmark_stop");
+ }
+diff -r a/run.py b/run.py
+--- a/run.py	2026-12-16 20:07:24.553483960 -0600
++++ b/run.py	2026-12-16 20:07:24.553483960 -0600
+@@ -123,6 +123,16 @@
+ runner.memcpy_d2h(y, symbol_y, kernel_cols-1, kernel_rows-1, 1, 1, matrix_rows,
+                   streaming=False, data_type=memcpy_dtype, nonblock=False,
+                   order=memcpy_order)
++# Kernel-only time per PE, decoded exactly like compiler/agentic/runner.py.
++def stamps(name):
++    raw = np.zeros(kernel_rows * kernel_cols * 3, dtype=np.uint32)
++    runner.memcpy_d2h(raw, runner.get_id(name), 0, 0, kernel_cols, kernel_rows, 3,
++                      streaming=False, data_type=MemcpyDataType.MEMCPY_16BIT, nonblock=False,
++                      order=memcpy_order)
++    w = (raw.reshape(kernel_rows, kernel_cols, 3) & np.uint32(0xFFFF)).astype(np.uint64)
++    return w[:, :, 0] | (w[:, :, 1] << np.uint64(16)) | (w[:, :, 2] << np.uint64(32))
++pe_cycles = (stamps("__benchmark_stop") - stamps("__benchmark_start")) & np.uint64((1 << 48) - 1)
++print("KERNEL pe_cycles max", int(pe_cycles.max()), "min", int(pe_cycles.min()))
+ runner.stop()
+ print("Copied back result.")
+ 

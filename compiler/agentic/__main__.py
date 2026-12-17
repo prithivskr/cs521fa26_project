@@ -54,7 +54,7 @@ MAX_TOKENS, MAX_LAUNCHES, MAX_SECONDS = 500_000, 50, 7200.0
 COMPILE_MAX_TOKENS, COMPILE_MAX_LAUNCHES, COMPILE_MAX_SECONDS = 50_000_000, 1_000, 86_400.0
 SPEC_COMMANDS = ('public', 'replay', 'diagnose', 'validate', 'search', 'compile')
 INHERIT_JOB = ('replay', 'diagnose', 'validate')
-SOURCES = ('JobSpec.v', 'agentic/**/*.py', 'run', 'pyproject.toml', 'uv.lock')
+SOURCES = ('JobSpec.v', 'SymRun.v', 'agentic/**/*.py', 'run', 'pyproject.toml', 'uv.lock')
 
 
 class Usage(Exception):

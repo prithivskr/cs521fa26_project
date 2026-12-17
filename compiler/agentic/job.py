@@ -31,6 +31,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 JOB_SPEC_FILE = ROOT / "JobSpec.v"
+SYM_RUN_FILE = ROOT / "SymRun.v"  # generic proof support for standalone specs
 
 RESERVED_SYMBOLS = frozenset({"__benchmark_start", "__benchmark_stop"})
 SUPPORTED_SCALARS = frozenset({"f32"})
@@ -57,6 +58,9 @@ class FieldSpec:
     scalar: str = "f32"
     role: str = "input"      # "input" | "output" | "inout"
     zero_init: bool = False  # host uploads +0.0f before launch
+    # Host copy rectangles (x, y, width, height); None = the whole grid.
+    upload_rect: tuple[int, int, int, int] | None = None
+    download_rect: tuple[int, int, int, int] | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not _FIELD_NAME.match(self.name):
@@ -72,6 +76,16 @@ class FieldSpec:
             raise ValueError(f"external field {self.name!r} role {self.role!r} must be one of {sorted(VALID_ROLES)}")
         if type(self.zero_init) is not bool:
             raise ValueError(f"external field {self.name!r} zero_init must be bool")
+        for kind, rect, allowed in (("upload", self.upload_rect, self.upload),
+                                    ("download", self.download_rect, self.download)):
+            if rect is None:
+                continue
+            if (not isinstance(rect, tuple) or len(rect) != 4 or any(type(v) is not int for v in rect)
+                    or min(rect[:2]) < 0 or min(rect[2:]) < 1):
+                raise ValueError(f"external field {self.name!r} {kind} rectangle must be (x, y, w, h), "
+                                 f"got {rect!r}")
+            if not allowed:
+                raise ValueError(f"external field {self.name!r} ({self.role}) has no {kind}")
 
     @property
     def upload(self) -> bool:
@@ -93,6 +107,8 @@ class FieldSpec:
             "scalar": self.scalar,
             "role": self.role,
             "zero_init": self.zero_init,
+            **({"upload_rect": list(self.upload_rect)} if self.upload_rect else {}),
+            **({"download_rect": list(self.download_rect)} if self.download_rect else {}),
         }
 
     @classmethod
@@ -105,7 +121,13 @@ class FieldSpec:
             scalar=data.get("scalar", "f32"),
             role=data.get("role", "input"),
             zero_init=data.get("zero_init", False),
+            upload_rect=_rect(data.get("upload_rect")),
+            download_rect=_rect(data.get("download_rect")),
         )
+
+
+def _rect(value) -> tuple | None:
+    return tuple(value) if isinstance(value, list) else value
 
 
 @dataclass(frozen=True)
@@ -136,6 +158,11 @@ class GridABI:
         total = sum(f.length for f in self.fields)
         if total > self.max_words:
             raise ValueError(f"external fields require {total} words per PE, exceeding {self.max_words}")
+        for f in self.fields:
+            for rect in (f.upload_rect, f.download_rect):
+                if rect is not None and (rect[0] + rect[2] > self.width or rect[1] + rect[3] > self.height):
+                    raise ValueError(f"field {f.name!r} rectangle {rect} exceeds the "
+                                     f"{self.width}x{self.height} grid")
         if (not isinstance(self.fabric_offsets, tuple) or len(self.fabric_offsets) != 2
                 or any(type(v) is not int or v < 0 for v in self.fabric_offsets)):
             raise ValueError(f"invalid fabric_offsets {self.fabric_offsets!r}")
@@ -179,6 +206,11 @@ class GridABI:
     @property
     def downloads(self) -> tuple[FieldSpec, ...]:
         return tuple(f for f in self.fields if f.download)
+
+    def rect(self, f: FieldSpec, kind: str) -> tuple[int, int, int, int]:
+        """Host copy rectangle (x, y, w, h) for ``kind`` in {"upload", "download"}."""
+        rect = f.upload_rect if kind == "upload" else f.download_rect
+        return rect if rect is not None else (0, 0, self.width, self.height)
 
     def field(self, name: str) -> FieldSpec:
         for f in self.fields:
@@ -229,6 +261,8 @@ class GridABI:
                 scalar=item["scalar"],
                 role=item["role"],
                 zero_init=item["zero_init"],
+                upload_rect=_rect(item.get("upload")),
+                download_rect=_rect(item.get("download")),
             ))
         return cls(width=data["width"], height=data["height"], fields=tuple(fields))
 
@@ -396,7 +430,7 @@ def rocq_spec_proof(spec_file: Path, spec_module: str = "Spec") -> ProofSpec:
         f"{PRELUDE}\n"
         "From Stdlib Require Import Reals Lra RealField ZArith String Bool List Lia.\n"
         f"From SpatialCSL Require Import SpadaIR SpadaSemantics SpadaArithmetic SpadaDataflow "
-        f"SpadaRaces SpadaDeadlock JobSpec {stem}.\n"
+        f"SpadaRaces SpadaDeadlock JobSpec SymRun {stem}.\n"
         f"Import ListNotations Spada JobSpec {stem}.\n"
         "Open Scope list_scope.\n"
         "#[local] Existing Instance JobSpec.real_ops.\n"
@@ -407,11 +441,11 @@ def rocq_spec_proof(spec_file: Path, spec_module: str = "Spec") -> ProofSpec:
         spec_module=stem,
         goal_expr=goal_expr,
         header=header,
-        extra_model_modules=("JobSpec",),
-        extra_model_sources=(JOB_SPEC_FILE,),
+        extra_model_modules=("JobSpec", "SymRun"),
+        extra_model_sources=(JOB_SPEC_FILE, SYM_RUN_FILE),
         forbidden_tactics=frozenset(),
         offline=None,
-        public_model_extra=frozenset({"JobSpec.v", spec_file.name}),
+        public_model_extra=frozenset({"JobSpec.v", "SymRun.v", spec_file.name}),
     )
 
 
@@ -460,7 +494,7 @@ def from_rocq_spec(spec_file: Path, *, lib: Path, spec_module: str = "Spec") -> 
         abi=abi,
         proof=pspec,
         contract_file=spec_file,
-        source_files=(JOB_SPEC_FILE, spec_file),
+        source_files=(JOB_SPEC_FILE, SYM_RUN_FILE, spec_file),
         params={"spec": spec_file.name, "module": spec_module},
     )
 

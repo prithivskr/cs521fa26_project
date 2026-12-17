@@ -80,21 +80,30 @@ def main(argv):
         downloads = config.get("downloads") or []
         extras = config.get("extra_u16") or {}
 
+        def rect(entry):
+            r = entry["rect"]
+            if (not isinstance(r, list) or len(r) != 4 or any(type(v) is not int for v in r)
+                    or min(r[:2]) < 0 or min(r[2:]) < 1 or r[0] + r[2] > width or r[1] + r[3] > height):
+                raise ValueError("%r has an invalid rectangle %r" % (entry["symbol"], r))
+            return r
+
         upload_data = []
         for entry in uploads:
             sym = entry["symbol"]
             words = entry["words"]
             if type(words) is not int or words < 1:
                 raise ValueError("upload %r words must be a positive int" % (sym,))
+            r = rect(entry)
             bits = np.load(entry["file"])
-            if bits.dtype != np.uint32 or bits.shape != (height, width, words):
+            if bits.dtype != np.uint32 or bits.shape != (r[3], r[2], words):
                 raise ValueError("%s has the wrong dtype or shape" % (entry["file"],))
-            upload_data.append((sym, np.ascontiguousarray(bits).ravel().view(np.float32), words))
+            upload_data.append((sym, np.ascontiguousarray(bits).ravel().view(np.float32), words, r))
         for entry in downloads:
             sym = entry["symbol"]
             words = entry["words"]
             if type(words) is not int or words < 1:
                 raise ValueError("download %r words must be a positive int" % (sym,))
+            rect(entry)
 
         stage = "init"; progress(stage)
         runtime = SdkRuntime(config["out"], simfab_numthreads=int(config["simfab_numthreads"]))
@@ -113,29 +122,30 @@ def main(argv):
         runtime.run()
         started = True
 
-        def upload(symbol, data, words):
-            runtime.memcpy_h2d(ids[symbol], data, 0, 0, width, height, words,
+        def upload(symbol, data, words, r):
+            runtime.memcpy_h2d(ids[symbol], data, r[0], r[1], r[2], r[3], words,
                                streaming=False, data_type=MemcpyDataType.MEMCPY_32BIT,
                                order=MemcpyOrder.ROW_MAJOR, nonblock=False)
 
-        def download(symbol, words, data_type):
-            raw = np.zeros(height * width * words, dtype=np.uint32)
-            runtime.memcpy_d2h(raw, ids[symbol], 0, 0, width, height, words,
+        def download(symbol, words, data_type, r=(0, 0, width, height)):
+            raw = np.zeros(r[2] * r[3] * words, dtype=np.uint32)
+            runtime.memcpy_d2h(raw, ids[symbol], r[0], r[1], r[2], r[3], words,
                                streaming=False, data_type=data_type,
                                order=MemcpyOrder.ROW_MAJOR, nonblock=False)
             return raw
 
-        for sym, data, words in upload_data:
+        for sym, data, words, r in upload_data:
             stage = "upload:" + sym; progress(stage)
-            upload(sym, data, words)
+            upload(sym, data, words, r)
         stage = "launch"; progress(stage)
         runtime.launch(config["kernel"], nonblock=False)
         for entry in downloads:
             sym = entry["symbol"]
             words = entry["words"]
             stage = "readback:" + sym; progress(stage)
-            raw = download(sym, words, MemcpyDataType.MEMCPY_32BIT)
-            np.save(entry["file"], raw.reshape(height, width, words))
+            r = entry["rect"]
+            raw = download(sym, words, MemcpyDataType.MEMCPY_32BIT, r)
+            np.save(entry["file"], raw.reshape(r[3], r[2], words))
         stage = "readback_timestamps"; progress(stage)
         stamps = {
             name: timestamp48(u16_words(download(name, 3, MemcpyDataType.MEMCPY_16BIT), width, height, 3))

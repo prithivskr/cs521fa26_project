@@ -607,6 +607,113 @@ class ClaudeSubscriptionTest(unittest.TestCase):
         self.assertNotIn(SECRET, json.dumps(bodies))
         self.assertNotIn(self.token, (directory / 'records' / 'workers' / 'w000' / 'requests.jsonl').read_text())
 
+    def test_unforced_model_is_asked_for_calls_and_charged_for_each_attempt(self):
+        from agentic import claude
+        requests = []
+
+        def respond(request):
+            body = json.loads(request.content)
+            requests.append(body)
+            if body['tool_choice']['type'] == 'any':
+                return httpx.Response(400, json={'type': 'error', 'error': {
+                    'type': 'invalid_request_error',
+                    'message': 'tool_choice: type "tool" and "any" are not supported for this model.'}})
+            nudged = body['messages'][-1]['content'][-1].get('text') == claude.NUDGE
+            content = ([{'type': 'tool_use', 'id': 't', 'name': 'inspect', 'input': {'subject': 'contract'}}]
+                       if nudged else [{'type': 'text', 'text': 'Thinking aloud.'}])
+            return httpx.Response(200, json={
+                'id': 'm', 'model': 'claude-opus-5-5', 'stop_reason': 'tool_use' if nudged else 'end_turn',
+                'content': content, 'usage': {'input_tokens': 10, 'output_tokens': 2}})
+
+        transport = httpx.MockTransport(respond)
+        messages = [{'role': 'system', 'content': 's'}, {'role': 'user', 'content': 'go'}]
+
+        async def twice():
+            ep = claude.subscription('claude-opus-5.5', {'CLAUDE_CODE_OAUTH_TOKEN': self.token}, (self.token,))
+            try:
+                return [await ep.call(messages=messages, tools=TOOLS, tool_choice='required',
+                                      max_tokens=64, timeout=5) for _ in range(2)]
+            finally:
+                await ep.aclose()
+
+        with mock.patch.object(httpx.AsyncHTTPTransport, 'handle_async_request', transport.handle_async_request):
+            completions = asyncio.run(twice())
+        # The model's refusal of "any" is remembered; later required turns go straight to "auto".
+        self.assertEqual([b['tool_choice']['type'] for b in requests], ['any'] + ['auto'] * 4)
+        self.assertEqual([m['role'] for m in requests[2]['messages']], ['user', 'assistant', 'user'])
+        self.assertEqual(requests[2]['messages'][1]['content'], [{'type': 'text', 'text': 'Thinking aloud.'}])
+        for completion in completions:
+            self.assertEqual(completion.choices[0].message.tool_calls[0].function.name, 'inspect')
+            self.assertEqual(completion.usage.total_tokens, 24)
+
+    def test_concurrent_workers_all_recover_when_forced_choice_is_rejected(self):
+        from agentic import claude
+        requests = []
+
+        async def respond(request):
+            body = json.loads(request.content)
+            requests.append(body['tool_choice']['type'])
+            await asyncio.sleep(0.01)  # every worker's first request is in flight together
+            if body['tool_choice']['type'] == 'any':
+                return httpx.Response(400, json={'type': 'error', 'error': {
+                    'type': 'invalid_request_error',
+                    'message': 'tool_choice: type "tool" and "any" are not supported for this model.'}})
+            return httpx.Response(200, json={
+                'id': 'm', 'model': 'claude-opus-5-5', 'stop_reason': 'tool_use',
+                'content': [{'type': 'tool_use', 'id': 't', 'name': 'inspect', 'input': {'subject': 'contract'}}],
+                'usage': {'input_tokens': 10, 'output_tokens': 2}})
+
+        transport = httpx.MockTransport(respond)
+        messages = [{'role': 'system', 'content': 's'}, {'role': 'user', 'content': 'go'}]
+
+        async def workers():
+            ep = claude.subscription('claude-opus-5.5', {'CLAUDE_CODE_OAUTH_TOKEN': self.token}, (self.token,))
+            try:
+                return await asyncio.gather(*(ep.call(messages=messages, tools=TOOLS, tool_choice='required',
+                                                      max_tokens=64, timeout=5) for _ in range(4)))
+            finally:
+                await ep.aclose()
+
+        with mock.patch.object(httpx.AsyncHTTPTransport, 'handle_async_request', transport.handle_async_request):
+            completions = asyncio.run(workers())
+        self.assertEqual(sorted(requests), ['any'] * 4 + ['auto'] * 4)
+        for completion in completions:
+            self.assertEqual(completion.choices[0].message.tool_calls[0].function.name, 'inspect')
+
+    def test_rate_limits_are_waited_out_then_reported(self):
+        from agentic import claude
+        statuses = []
+
+        def respond(request):
+            statuses.append(len(statuses))
+            if len(statuses) <= limited:
+                return httpx.Response(429, headers={'retry-after': '0'}, text='rate limited')
+            return httpx.Response(200, json={
+                'id': 'm', 'model': 'claude-opus-5-5', 'stop_reason': 'tool_use',
+                'content': [{'type': 'tool_use', 'id': 't', 'name': 'inspect', 'input': {'subject': 'contract'}}],
+                'usage': {'input_tokens': 10, 'output_tokens': 2}})
+
+        transport = httpx.MockTransport(respond)
+        messages = [{'role': 'system', 'content': 's'}, {'role': 'user', 'content': 'go'}]
+
+        async def once():
+            ep = claude.subscription('claude-opus-5-5', {'CLAUDE_CODE_OAUTH_TOKEN': self.token}, (self.token,))
+            try:
+                return await ep.call(messages=messages, tools=TOOLS, tool_choice='auto', max_tokens=64, timeout=5)
+            finally:
+                await ep.aclose()
+
+        with mock.patch.object(httpx.AsyncHTTPTransport, 'handle_async_request', transport.handle_async_request):
+            limited = 2  # cleared within the waits: the call succeeds
+            completion = asyncio.run(once())
+            self.assertEqual(len(statuses), 3)
+            self.assertEqual(completion.choices[0].message.tool_calls[0].function.name, 'inspect')
+            statuses.clear()
+            limited = claude.RATE_LIMIT_WAITS + 1  # never cleared: the 429 reaches the controller
+            with self.assertRaisesRegex(Exception, 'HTTP 429'):
+                asyncio.run(once())
+            self.assertEqual(len(statuses), claude.RATE_LIMIT_WAITS + 1)
+
     def test_auth_failures_and_redirects_stop_without_spending_or_leaking(self):
         for status in (401, 403, 307):
             requests = []

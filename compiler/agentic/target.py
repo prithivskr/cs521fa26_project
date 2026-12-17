@@ -299,15 +299,17 @@ def simulate(directory: Path, abi: GridABI | CompiledJob, *,
     inputs_sha256: dict[str, str] = {}
     upload_spec = []
     for f in resolved.uploads:
-        arr = np.ascontiguousarray(packed[f.name], dtype=np.uint32)
-        if arr.shape != (resolved.height, resolved.width, f.length):
+        x, y, w, h = resolved.rect(f, "upload")
+        arr = np.ascontiguousarray(packed[f.name][y:y + h, x:x + w], dtype=np.uint32)
+        if arr.shape != (h, w, f.length):
             raise TargetError("input", f"timing input for {f.name!r} has wrong shape {arr.shape}")
         fname = f"in_{f.name}.npy"
         np.save(run_dir / fname, arr)
         inputs_sha256[f.name] = _sha256(arr.tobytes())
-        upload_spec.append({"symbol": f.name, "file": fname, "words": f.length})
+        upload_spec.append({"symbol": f.name, "file": fname, "words": f.length, "rect": [x, y, w, h]})
     download_spec = [
-        {"symbol": f.name, "file": f"out_{f.name}.npy", "words": f.length}
+        {"symbol": f.name, "file": f"out_{f.name}.npy", "words": f.length,
+         "rect": list(resolved.rect(f, "download"))}
         for f in resolved.downloads
     ]
     shutil.copyfile(RUNNER, run_dir / "runner.py")
@@ -397,7 +399,8 @@ def simulate(directory: Path, abi: GridABI | CompiledJob, *,
                 result["status"] = "missing_output"
                 break
             actual_bits = np.load(actual_path)
-            if actual_bits.dtype != np.uint32 or actual_bits.shape != (resolved.height, resolved.width, f.length):
+            _, _, w, h = resolved.rect(f, "download")
+            if actual_bits.dtype != np.uint32 or actual_bits.shape != (h, w, f.length):
                 result["status"] = "invalid_output"
                 break
             raw_bytes = np.ascontiguousarray(actual_bits, dtype=np.uint32).tobytes()

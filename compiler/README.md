@@ -195,7 +195,11 @@ Module Type JOB_SPEC.
 End JOB_SPEC.
 ```
 
-Each entry in `abi` is an `ExtField name length scalar role zero_init`:
+Each entry in `abi` is an `ExtField name length scalar role zero_init`, or
+`ExtFieldAt name length scalar role zero_init upload download` to restrict the
+host's copies to a PE rectangle (`Some (x, y, w, h)`; `None` = whole grid).
+Cells outside the upload rectangle are scratch: specs built on
+`SymRun.std_valid` already model this.
 
 | Field | Values | Semantics |
 | --- | --- | --- |

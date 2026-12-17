@@ -27,6 +27,7 @@ from agentic import ir_syntax as S
 from agentic import proof, session, tactics, target
 from agentic.job import (
     JOB_SPEC_FILE,
+    SYM_RUN_FILE,
     CompiledJob,
     FieldSpec,
     GridABI,
@@ -80,7 +81,7 @@ def ping_double_job_unit() -> CompiledJob:
         abi=ping_double_abi(),
         proof=pspec,
         contract_file=PING_DOUBLE,
-        source_files=(JOB_SPEC_FILE, PING_DOUBLE),
+        source_files=(JOB_SPEC_FILE, SYM_RUN_FILE, PING_DOUBLE),
         params={"spec": PING_DOUBLE.name, "module": "Spec"},
     )
 
@@ -421,15 +422,36 @@ class TestRocqSpecUnit(unittest.TestCase):
         packed2 = timing_inputs(abi)
         self.assertTrue(np.array_equal(u_bits, packed2["u"]))
 
+    def test_transfer_rectangles(self):
+        rocq = {"$node": "JobABI", "width": 4, "height": 4, "fields": [
+            {"$node": "ExternalField", "name": "x", "length": 2, "scalar": "f32", "role": "input",
+             "zero_init": False, "upload": [0, 0, 1, 1], "download": None},
+            {"$node": "ExternalField", "name": "y", "length": 2, "scalar": "f32", "role": "output",
+             "zero_init": False, "upload": None, "download": [3, 3, 1, 1]},
+            {"$node": "ExternalField", "name": "a", "length": 2, "scalar": "f32", "role": "input",
+             "zero_init": False, "upload": None, "download": None}]}
+        abi = GridABI.from_rocq_json(rocq)
+        x, y, a = abi.fields
+        self.assertEqual((abi.rect(x, "upload"), abi.rect(y, "download")), ((0, 0, 1, 1), (3, 3, 1, 1)))
+        self.assertEqual(abi.rect(a, "upload"), (0, 0, 4, 4))
+        self.assertEqual(GridABI.from_dict(abi.to_dict()).fields, abi.fields)
+        self.assertNotIn("upload_rect", a.to_dict())  # whole-grid fields keep the old dict shape
+        with self.assertRaisesRegex(ValueError, "exceeds the 4x4 grid"):
+            GridABI(4, 4, (FieldSpec("y", 2, role="output", download_rect=(3, 3, 2, 1)),))
+        with self.assertRaisesRegex(ValueError, "has no upload"):
+            FieldSpec("y", 2, role="output", upload_rect=(0, 0, 1, 1))
+        with self.assertRaisesRegex(ValueError, "rectangle must be"):
+            FieldSpec("x", 2, upload_rect=(0, 0, 0, 1))
+
     def test_rocq_spec_proof_metadata(self):
         pspec = rocq_spec_proof(PING_DOUBLE)
-        self.assertEqual(pspec.extra_model_modules, ("JobSpec",))
-        self.assertEqual(pspec.extra_model_sources, (JOB_SPEC_FILE,))
+        self.assertEqual(pspec.extra_model_modules, ("JobSpec", "SymRun"))
+        self.assertEqual(pspec.extra_model_sources, (JOB_SPEC_FILE, SYM_RUN_FILE))
         self.assertEqual(pspec.spec_module, "PingDouble")
         self.assertEqual(pspec.goal_expr, "PingDouble.Spec.valid candidate schedule")
         self.assertIsNone(pspec.offline)
         self.assertEqual(pspec.forbidden_tactics, frozenset())
-        self.assertEqual(pspec.public_model_extra, frozenset({"JobSpec.v", "PingDouble.v"}))
+        self.assertEqual(pspec.public_model_extra, frozenset({"JobSpec.v", "SymRun.v", "PingDouble.v"}))
 
     def test_ping_double_ir_validate_and_uninitialized_read_rejected(self):
         abi = ping_double_abi()

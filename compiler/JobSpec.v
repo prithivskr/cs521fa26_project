@@ -23,13 +23,41 @@ Module JobSpec.
 
 Inductive field_role := Input | Output | InOut.
 
-Record external_field := ExtField {
+(** Host transfer rectangle [(x, y, width, height)] of PEs. *)
+Definition rect := (nat * nat * nat * nat)%type.
+
+(** [ef_upload] / [ef_download] restrict the host's copy to a rectangle of
+    PEs ([None] = the whole grid). Cells outside the upload rectangle are
+    never written by the host: a spec that declares one must treat them as
+    scratch in its initial memory ([SymRun.std_valid] does). *)
+Record external_field := ExtFieldAt {
   ef_name : string;
   ef_length : nat;
   ef_scalar : scalar;
   ef_role : field_role;
-  ef_zero_init : bool
+  ef_zero_init : bool;
+  ef_upload : option rect;
+  ef_download : option rect
 }.
+
+(** A field transferred on the whole grid. *)
+Definition ExtField (n : string) (len : nat) (s : scalar) (r : field_role) (z : bool) : external_field :=
+  ExtFieldAt n len s r z None None.
+
+Definition in_rect (r : option rect) (p : pe) : bool :=
+  match r with
+  | None => true
+  | Some (x, y, w, h) =>
+      ((Z.of_nat x <=? fst p) && (fst p <? Z.of_nat (x + w)) &&
+       (Z.of_nat y <=? snd p) && (snd p <? Z.of_nat (y + h)))%Z
+  end.
+
+Definition encode_rect (r : option rect) : tree :=
+  match r with
+  | None => Null
+  | Some (x, y, w, h) =>
+      Sequence [Number (Z.of_nat x); Number (Z.of_nat y); Number (Z.of_nat w); Number (Z.of_nat h)]
+  end.
 
 Definition role_name (r : field_role) : string :=
   match r with
@@ -44,7 +72,9 @@ Definition encode_external_field (f : external_field) : tree :=
     ("length"%string, Number (Z.of_nat (ef_length f)));
     ("scalar"%string, Text (scalar_name (ef_scalar f)));
     ("role"%string, Text (role_name (ef_role f)));
-    ("zero_init"%string, Boolean (ef_zero_init f))
+    ("zero_init"%string, Boolean (ef_zero_init f));
+    ("upload"%string, encode_rect (ef_upload f));
+    ("download"%string, encode_rect (ef_download f))
   ].
 
 Definition export_abi (g : nat * nat) (fs : list external_field) : string :=

@@ -1,0 +1,5 @@
+sim.log
+sim_stats.json
+simconfig.json
+simfab_traces/
+__pycache__/

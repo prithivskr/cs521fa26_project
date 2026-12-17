@@ -1,0 +1,16 @@
+{
+ "ir_hash": "6170d199bda84a5876d0073f0ff36f42f7261beb29dd24d523b3bbf0fac538b8",
+ "proved": false,
+ "validated": false,
+ "cycles": null,
+ "seconds": {
+  "proof": 1.249
+ },
+ "proof_sha256": "96093cdc83067244e085116099438816edfe698e6dbea2f73d9fc8a502614422",
+ "status": "unproved",
+ "gate": "proof",
+ "error": "proof: Rocq did not close the refinement proof",
+ "feedback": {
+  "rocq": "File \"./Accepted.v\", line 13, characters 16-23:\nError: The reference correct was not found in the current environment."
+ }
+}

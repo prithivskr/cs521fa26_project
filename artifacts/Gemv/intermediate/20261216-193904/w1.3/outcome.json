@@ -1,0 +1,23 @@
+{
+ "ir_hash": "bbe384b0b75a4f15191fcfde440d77b066c55accabd96c606111857f58ca877f",
+ "proved": true,
+ "validated": false,
+ "cycles": null,
+ "seconds": {
+  "proof": 45.638,
+  "build": 12.974,
+  "simulate": 4.477
+ },
+ "proof_sha256": "e6ccb4b984efd2f7b1646d6108a5b8c667046e9064ec8f23c1ed7822ffb238cb",
+ "status": "simulation_failed",
+ "gate": "target:stall",
+ "observation": {
+  "status": "stall",
+  "stage": "readback:vecY",
+  "simulator": [
+   "@26310 Stopping due to fatal error",
+   "terminate called after throwing an instance of 'std::runtime_error'\n  what():  the received length (0 bytes) is not expected (2048 bytes), could be a kernel stall \nterminate called recursively"
+  ]
+ },
+ "error": "target run stall at stage readback:vecY"
+}

@@ -1,0 +1,22 @@
+{
+ "ir_hash": "7109fbabe7882960a5d897a850f028637f883ef4b2202b44a5c09849e6efd2df",
+ "proved": true,
+ "validated": false,
+ "cycles": null,
+ "seconds": {
+  "proof": 45.748,
+  "build": 9.907,
+  "simulate": 4.225
+ },
+ "proof_sha256": "a741263eab3592122c09d272a2a0891c953afefd1d269688b49b39d1afef626f",
+ "status": "simulation_failed",
+ "gate": "target:stall",
+ "observation": {
+  "status": "stall",
+  "stage": "readback:vecY",
+  "simulator": [
+   "terminate called after throwing an instance of 'std::runtime_error'\n  what():  the received length (0 bytes) is not expected (2048 bytes), could be a kernel stall "
+  ]
+ },
+ "error": "target run stall at stage readback:vecY"
+}

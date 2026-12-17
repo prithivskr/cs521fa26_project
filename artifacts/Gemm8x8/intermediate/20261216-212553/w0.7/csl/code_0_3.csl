@@ -1,0 +1,165 @@
+
+param memcpy_params;
+const sys_mod = @import_module("<memcpy/memcpy>", memcpy_params);
+
+// Colors
+const east1_color_out: color = @get_color(0);
+const west1_color_in: color = @get_color(1);
+const south1_color_in: color = @get_color(2);
+const north1_color_out: color = @get_color(3);
+const east2_color_out: color = @get_color(4);
+const west2_color_in: color = @get_color(5);
+const south2_color_in: color = @get_color(6);
+const north2_color_out: color = @get_color(7);
+const east3_color_out: color = @get_color(8);
+const west3_color_in: color = @get_color(9);
+const south3_color_in: color = @get_color(12);
+const north3_color_out: color = @get_color(13);
+
+// Benchmarking counters
+const timestamp = @import_module("<time>");
+// Place block
+var matA: [4]f32;
+var matB: [4]f32;
+var matC: [4]f32;
+var ra1: [4]f32;
+var ra2: [4]f32;
+var ra3: [4]f32;
+var rb0: [4]f32;
+var rb1: [4]f32;
+var rb2: [4]f32;
+var __benchmark_start: [3]u16;
+var __benchmark_stop: [3]u16;
+var __matA_ptr: [*]f32 = &matA;
+var __matB_ptr: [*]f32 = &matB;
+var __matC_ptr: [*]f32 = &matC;
+var ____benchmark_start_ptr: [*]u16 = &__benchmark_start;
+var ____benchmark_stop_ptr: [*]u16 = &__benchmark_stop;
+
+// DSDs
+const east1_out_dsd = @get_dsd(fabout_dsd, .{ .extent = 4, .fabric_color = east1_color_out, .output_queue = @get_output_queue(2) });
+const matA_dsd = @get_dsd(mem1d_dsd, .{ .tensor_access = |__index|{4} -> matA[__index] });
+const east2_out_dsd = @get_dsd(fabout_dsd, .{ .extent = 4, .fabric_color = east2_color_out, .output_queue = @get_output_queue(3) });
+const east3_out_dsd = @get_dsd(fabout_dsd, .{ .extent = 4, .fabric_color = east3_color_out, .output_queue = @get_output_queue(4) });
+const south1_in_dsd = @get_dsd(fabin_dsd, .{ .extent = 4, .fabric_color = south1_color_in, .input_queue = @get_input_queue(2) });
+const rb2_dsd = @get_dsd(mem1d_dsd, .{ .tensor_access = |__index|{4} -> rb2[__index] });
+const south2_in_dsd = @get_dsd(fabin_dsd, .{ .extent = 4, .fabric_color = south2_color_in, .input_queue = @get_input_queue(3) });
+const rb1_dsd = @get_dsd(mem1d_dsd, .{ .tensor_access = |__index|{4} -> rb1[__index] });
+const south3_in_dsd = @get_dsd(fabin_dsd, .{ .extent = 4, .fabric_color = south3_color_in, .input_queue = @get_input_queue(4) });
+const rb0_dsd = @get_dsd(mem1d_dsd, .{ .tensor_access = |__index|{4} -> rb0[__index] });
+const west1_in_dsd = @get_dsd(fabin_dsd, .{ .extent = 4, .fabric_color = west1_color_in, .input_queue = @get_input_queue(5) });
+const ra1_dsd = @get_dsd(mem1d_dsd, .{ .tensor_access = |__index|{4} -> ra1[__index] });
+const west2_in_dsd = @get_dsd(fabin_dsd, .{ .extent = 4, .fabric_color = west2_color_in, .input_queue = @get_input_queue(6) });
+const ra2_dsd = @get_dsd(mem1d_dsd, .{ .tensor_access = |__index|{4} -> ra2[__index] });
+const west3_in_dsd = @get_dsd(fabin_dsd, .{ .extent = 4, .fabric_color = west3_color_in, .input_queue = @get_input_queue(7) });
+const ra3_dsd = @get_dsd(mem1d_dsd, .{ .tensor_access = |__index|{4} -> ra3[__index] });
+const north1_out_dsd = @get_dsd(fabout_dsd, .{ .extent = 4, .fabric_color = north1_color_out, .output_queue = @get_output_queue(5) });
+const matB_dsd = @get_dsd(mem1d_dsd, .{ .tensor_access = |__index|{4} -> matB[__index] });
+const north2_out_dsd = @get_dsd(fabout_dsd, .{ .extent = 4, .fabric_color = north2_color_out, .output_queue = @get_output_queue(6) });
+const north3_out_dsd = @get_dsd(fabout_dsd, .{ .extent = 4, .fabric_color = north3_color_out, .output_queue = @get_output_queue(7) });
+
+const ctrl = @import_module("<control>");
+const east2_switch_dsd = @get_dsd(fabout_dsd, .{ .extent = 1, .fabric_color = @get_color(4), .control = true, .output_queue = @get_output_queue(3) });
+const north2_switch_dsd = @get_dsd(fabout_dsd, .{ .extent = 1, .fabric_color = @get_color(7), .control = true, .output_queue = @get_output_queue(6) });
+
+const task_0_id = @get_local_task_id(8);
+const task_1_id = @get_local_task_id(9);
+const task_2_id = @get_local_task_id(10);
+const task_3_id = @get_local_task_id(11);
+const task_4_id = @get_local_task_id(12);
+const task_5_id = @get_local_task_id(13);
+const task_6_id = @get_local_task_id(14);
+const task_7_id = @get_local_task_id(15);
+const task_8_id = @get_local_task_id(16);
+const task_9_id = @get_local_task_id(17);
+const task_10_id = @get_local_task_id(18);
+const task_11_id = @get_local_task_id(19);
+const task_12_id = @get_local_task_id(20);
+task task_slot_0() void {
+    @fmovs(east1_out_dsd, matA_dsd, .{ .async = true, .ut_id = @get_ut_id(2), .activate = task_1_id });
+}
+task task_slot_1() void {
+    @fmovs(east2_out_dsd, matA_dsd, .{ .async = true, .ut_id = @get_ut_id(3), .activate = task_2_id });
+}
+task task_slot_2() void {
+    @mov32(east2_switch_dsd, ctrl.encode_single_payload(ctrl.opcode.SWITCH_ADV, true, {}, 0));
+    @fmovs(east3_out_dsd, matA_dsd, .{ .async = true, .ut_id = @get_ut_id(2), .activate = task_3_id });
+}
+task task_slot_3() void {
+    @fmovs(rb2_dsd, south1_in_dsd, .{ .async = true, .ut_id = @get_ut_id(3), .activate = task_4_id });
+}
+task task_slot_4() void {
+    @fmovs(rb1_dsd, south2_in_dsd, .{ .async = true, .ut_id = @get_ut_id(2), .activate = task_5_id });
+}
+task task_slot_5() void {
+    @fmovs(rb0_dsd, south3_in_dsd, .{ .async = true, .ut_id = @get_ut_id(3), .activate = task_6_id });
+}
+task task_slot_6() void {
+    @fmovs(ra1_dsd, west1_in_dsd, .{ .async = true, .ut_id = @get_ut_id(2), .activate = task_7_id });
+}
+task task_slot_7() void {
+    @fmovs(ra2_dsd, west2_in_dsd, .{ .async = true, .ut_id = @get_ut_id(3), .activate = task_8_id });
+}
+task task_slot_8() void {
+    @fmovs(ra3_dsd, west3_in_dsd, .{ .async = true, .ut_id = @get_ut_id(2), .activate = task_9_id });
+}
+task task_slot_9() void {
+    @fmovs(north1_out_dsd, matB_dsd, .{ .async = true, .ut_id = @get_ut_id(3), .activate = task_10_id });
+}
+task task_slot_10() void {
+    @fmovs(north2_out_dsd, matB_dsd, .{ .async = true, .ut_id = @get_ut_id(2), .activate = task_11_id });
+}
+task task_slot_11() void {
+    @mov32(north2_switch_dsd, ctrl.encode_single_payload(ctrl.opcode.SWITCH_ADV, true, {}, 0));
+    @fmovs(north3_out_dsd, matB_dsd, .{ .async = true, .ut_id = @get_ut_id(3), .activate = task_12_id });
+}
+task task_slot_12() void {
+    matC[0] = ((((((((matA[0] * rb0[0]) + matA[2] * rb0[1]) + ra1[0] * rb1[0]) + ra1[2] * rb1[1]) + ra2[0] * rb2[0]) + ra2[2] * rb2[1]) + ra3[0] * matB[0]) + ra3[2] * matB[1]);
+    matC[1] = ((((((((matA[1] * rb0[0]) + matA[3] * rb0[1]) + ra1[1] * rb1[0]) + ra1[3] * rb1[1]) + ra2[1] * rb2[0]) + ra2[3] * rb2[1]) + ra3[1] * matB[0]) + ra3[3] * matB[1]);
+    matC[2] = ((((((((matA[0] * rb0[2]) + matA[2] * rb0[3]) + ra1[0] * rb1[2]) + ra1[2] * rb1[3]) + ra2[0] * rb2[2]) + ra2[2] * rb2[3]) + ra3[0] * matB[2]) + ra3[2] * matB[3]);
+    matC[3] = ((((((((matA[1] * rb0[2]) + matA[3] * rb0[3]) + ra1[1] * rb1[2]) + ra1[3] * rb1[3]) + ra2[1] * rb2[2]) + ra2[3] * rb2[3]) + ra3[1] * matB[2]) + ra3[3] * matB[3]);
+    timestamp.get_timestamp(&__benchmark_stop);
+    timestamp.disable_tsc();
+    sys_mod.unblock_cmd_stream();
+}
+
+fn gemm() void {
+    timestamp.enable_tsc();
+    timestamp.get_timestamp(&__benchmark_start);
+    @activate(task_0_id);
+}
+
+comptime {
+    @export_symbol(__matA_ptr, "matA");
+    @export_symbol(__matB_ptr, "matB");
+    @export_symbol(__matC_ptr, "matC");
+    @export_symbol(____benchmark_start_ptr, "__benchmark_start");
+    @export_symbol(____benchmark_stop_ptr, "__benchmark_stop");
+    @initialize_queue(@get_input_queue(2), .{ .color = south1_color_in });
+    @initialize_queue(@get_input_queue(3), .{ .color = south2_color_in });
+    @initialize_queue(@get_input_queue(4), .{ .color = south3_color_in });
+    @initialize_queue(@get_input_queue(5), .{ .color = west1_color_in });
+    @initialize_queue(@get_input_queue(6), .{ .color = west2_color_in });
+    @initialize_queue(@get_input_queue(7), .{ .color = west3_color_in });
+    @initialize_queue(@get_output_queue(2), .{ .color = east1_color_out });
+    @initialize_queue(@get_output_queue(3), .{ .color = east2_color_out });
+    @initialize_queue(@get_output_queue(4), .{ .color = east3_color_out });
+    @initialize_queue(@get_output_queue(5), .{ .color = north1_color_out });
+    @initialize_queue(@get_output_queue(6), .{ .color = north2_color_out });
+    @initialize_queue(@get_output_queue(7), .{ .color = north3_color_out });
+    @bind_local_task(task_slot_0, task_0_id);
+    @bind_local_task(task_slot_1, task_1_id);
+    @bind_local_task(task_slot_2, task_2_id);
+    @bind_local_task(task_slot_3, task_3_id);
+    @bind_local_task(task_slot_4, task_4_id);
+    @bind_local_task(task_slot_5, task_5_id);
+    @bind_local_task(task_slot_6, task_6_id);
+    @bind_local_task(task_slot_7, task_7_id);
+    @bind_local_task(task_slot_8, task_8_id);
+    @bind_local_task(task_slot_9, task_9_id);
+    @bind_local_task(task_slot_10, task_10_id);
+    @bind_local_task(task_slot_11, task_11_id);
+    @bind_local_task(task_slot_12, task_12_id);
+
+    @export_symbol(gemm, "gemm");
+}

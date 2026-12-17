@@ -1,0 +1,80 @@
+% Results subsection. Uses labels from report_figures.tex.
+\subsection{Results}
+
+We evaluated the agentic compiler on four problems taken from or modeled on the
+Cerebras SDK examples: a $32{\times}16$ GEMV and an $8{\times}8$ GEMM on $4{\times}4$
+PEs, a 7-point stencil SpMV on a $5{\times}5{\times}5$ volume over $5{\times}5$ PEs,
+and an elementwise reduction of sixteen vectors along a $1{\times}16$ row of PEs.
+For each problem the only problem-specific input was a Rocq specification; all runs
+used Claude Opus~5.5. Every reported kernel was proved correct against its
+specification for all real-valued inputs and then lowered, compiled with
+\texttt{cslc} and run on the WSE-3 simulator. As baselines we ran the corresponding
+SDK examples on the same simulator, patched only to record the same start and stop
+timestamps and to perform the same host transfers as our measurement harness.
+
+On all three problems with an SDK counterpart, the verified kernel is faster
+(Fig.~\ref{fig:sdk-vs-agentic}, Table~\ref{tab:runs}): $1.25\times$ (GEMV),
+$1.34\times$ (GEMM) and $1.22\times$ (stencil) on the whole program, and
+$2.8\times$, $4.5\times$ and $6.3\times$ on the kernel alone. The search found
+these kernels quickly. The first proved candidate appeared after 1.3 to
+3.7~minutes and the best kernel after 3 to 16~minutes, within runs of 26 to 253
+model calls; afterwards the runs plateaued. The reduction has no SDK counterpart. The
+repository's own hand-verified chain-reduction kernel, written for the same
+semantics, compiles but stalls on the simulator for every $K \ge 8$ we tried,
+whereas the agent produced a proved kernel that runs at $K = 16$ (5{,}938 cycles).
+
+The gap between the kernel and whole-program speedups matters for interpreting
+these numbers. The \emph{kernel} time spans from the kernel's first instruction to
+its last on the slowest PE. The \emph{whole-job} time is the simulator's total
+cycle count for the host program, which includes uploading inputs, launching the
+kernel, and reading back results and timestamps. At these problem sizes, host
+transfers dominate: the GEMM kernel takes 630 of the program's 7{,}205 cycles.
+Because both sides pay almost the same transfer cost, a large kernel speedup becomes a
+modest end-to-end one. We expect the end-to-end speedup to approach the kernel speedup
+as problems grow and computation takes a larger share, but we did not measure this.
+How transfers are measured can even decide which program wins. Our original
+harness copied every array to and from every PE, whereas the SDK host sends
+the GEMV vectors only to PE $(0,0)$ and reads the result only from PE $(3,3)$.
+Under that harness, the agent's GEMV kernel was $5.4\times$ faster than the
+SDK's (668 vs.\ 3{,}607 cycles), yet its program was 36\% slower overall (13{,}519
+vs.\ 9{,}969 cycles). We therefore extended the specification interface so that
+each array declares the rectangle of PEs the host transfers it to or from. Cells
+outside the upload rectangle are treated as arbitrary values in the proof, so a kernel cannot rely on
+data the host never sends. All comparisons above use these matched transfers.
+
+The proof gate was rarely the bottleneck: 46 of the 53 submitted kernels proved,
+but only 22 ran to completion on the simulator. Most iterations went into
+backend failures that the Rocq model does not capture. The most common was a
+simulator stall: the model's deadlock check treats every stream as an
+independent channel, while on the WSE-3 concurrent streams share router queues and
+links, so a kernel can be provably deadlock-free and still hang. Others included SpaDA
+rejecting streams whose declared length differed from their use across rounds, and
+exceeding the router's four switch positions per color or the number of output
+queues per PE. The agents recovered from these failures using only the toolchain's
+error messages. For example, they fixed GEMV's stalls by splitting communication into
+more phases so that fewer streams were active at once. Correctness is therefore
+guaranteed only for kernels that also pass the trusted backend; the backend does not
+reject kernels silently, but a proof alone does not guarantee that the hardware will
+run the kernel.
+
+Two factors limited which problems we could attempt. First, proof cost grows
+with the number of output terms. With our symbolic-execution proof template
+(\texttt{SymRun}), the GEMV proof (512 product terms) took 42~s, which suggests the
+SDK's $56{\times}56$ GEMM (about 176{,}000 terms) would far exceed the gate's
+600~s limit. We therefore evaluated GEMM at $8{\times}8$, with the SDK example
+rebuilt at the same size. The template was itself necessary. Before it existed,
+agents wrote correct kernels but could not complete even a two-PE copy proof,
+because they lacked a method for reducing the semantics to per-cell algebra.
+Second, the choice of model mattered more than the search budget. DeepSeek~V4.1~Flash
+on the 3D FFT and the stencil, and GLM~5.3 on the stencil, issued 69 to 207 tool
+calls that only read files and never edited a kernel. Opus edited and submitted
+within its first few minutes on every problem.
+
+These results have several limitations. All measurements come from the
+simulator, not hardware. The problems are small, and for GEMM smaller than the
+SDK's default. The agentic cycle counts are single measurements; reruns differed by
+at most 10 cycles (about 0.1\%). Each SDK baseline is the median of three runs. Finally, although
+the specification is the only formal input, it also carries a plain-English
+description of the data layout, and the agent could read the repository's
+hand-verified example kernels. Both guide the search without affecting what is
+proved.

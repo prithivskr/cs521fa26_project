@@ -1,0 +1,230 @@
+{
+  "theorem": "Audit.Accepted.accepted",
+  "statement": "GemvCollectives2d.Spec.valid candidate schedule",
+  "job": "GemvCollectives2d",
+  "params": {
+    "spec": "GemvCollectives2d.v",
+    "module": "Spec"
+  },
+  "arithmetic": "real",
+  "assumptions": [
+    "ClassicalDedekindReals.sig_forall_dec",
+    "FunctionalExtensionality.functional_extensionality_dep"
+  ],
+  "proof_sha256": "a602738ccfb29ae1fc304b743fd0ec1ffd5332db516c2ff8167842619ee386fe",
+  "ir_sha256": "fe9e2cc91a177c4a47f0affa95ee1b9a151ee9c3fe6b8d47f5f5d8b365a093db",
+  "model_sha256": "f017148c7ed734f22820ca21684cd59731c7731b3a215576808b5932fa522610",
+  "vo_sha256": "fac850114e756f80684110cba3c89dcd36bbbfa6b4331cf38605dcd9e4713df6",
+  "abi": {
+    "width": 4,
+    "height": 4,
+    "fields": [
+      {
+        "name": "matA",
+        "length": 32,
+        "scalar": "f32",
+        "role": "input",
+        "zero_init": false
+      },
+      {
+        "name": "vecX",
+        "length": 16,
+        "scalar": "f32",
+        "role": "input",
+        "zero_init": false,
+        "upload_rect": [
+          0,
+          0,
+          1,
+          1
+        ]
+      },
+      {
+        "name": "vecB",
+        "length": 32,
+        "scalar": "f32",
+        "role": "input",
+        "zero_init": false,
+        "upload_rect": [
+          0,
+          0,
+          1,
+          1
+        ]
+      },
+      {
+        "name": "vecY",
+        "length": 32,
+        "scalar": "f32",
+        "role": "output",
+        "zero_init": false,
+        "download_rect": [
+          3,
+          3,
+          1,
+          1
+        ]
+      }
+    ],
+    "max_words": 12288,
+    "fabric_offsets": [
+      4,
+      1
+    ],
+    "fabric_dims": [
+      11,
+      6
+    ]
+  },
+  "schedule": [
+    [
+      0,
+      0
+    ],
+    [
+      0,
+      1
+    ],
+    [
+      0,
+      2
+    ],
+    [
+      0,
+      3
+    ],
+    [
+      0,
+      0
+    ],
+    [
+      1,
+      0
+    ],
+    [
+      2,
+      0
+    ],
+    [
+      3,
+      0
+    ],
+    [
+      0,
+      1
+    ],
+    [
+      1,
+      1
+    ],
+    [
+      2,
+      1
+    ],
+    [
+      3,
+      1
+    ],
+    [
+      0,
+      2
+    ],
+    [
+      1,
+      2
+    ],
+    [
+      2,
+      2
+    ],
+    [
+      3,
+      2
+    ],
+    [
+      0,
+      3
+    ],
+    [
+      1,
+      3
+    ],
+    [
+      2,
+      3
+    ],
+    [
+      3,
+      3
+    ],
+    [
+      0,
+      0
+    ],
+    [
+      1,
+      0
+    ],
+    [
+      2,
+      0
+    ],
+    [
+      3,
+      0
+    ],
+    [
+      0,
+      1
+    ],
+    [
+      1,
+      1
+    ],
+    [
+      2,
+      1
+    ],
+    [
+      3,
+      1
+    ],
+    [
+      0,
+      2
+    ],
+    [
+      1,
+      2
+    ],
+    [
+      2,
+      2
+    ],
+    [
+      3,
+      2
+    ],
+    [
+      0,
+      3
+    ],
+    [
+      1,
+      3
+    ],
+    [
+      2,
+      3
+    ],
+    [
+      3,
+      3
+    ]
+  ],
+  "limits": {
+    "seconds": 600,
+    "memory_bytes": 8589934592,
+    "log_bytes": 67108864
+  }
+}

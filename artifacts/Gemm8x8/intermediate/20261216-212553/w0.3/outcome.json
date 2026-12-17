@@ -1,0 +1,14 @@
+{
+ "ir_hash": "01cc02cf411726a5cf615f5aeb92aa4af9333a533600bb93d30321d925d176f5",
+ "proved": true,
+ "validated": false,
+ "cycles": null,
+ "seconds": {
+  "proof": 47.926,
+  "build": 3.728
+ },
+ "proof_sha256": "bc31bb01f4bf1efaf168cb4f52fed4d0967f3b5c3f2c1062ff31cc24e36c5c9a",
+ "status": "build_failed",
+ "gate": "build:lower",
+ "error": "lower: exit status 1: SyntaxError: Color 3 at PEs [0:1, 1:2] requires 5 switch positions, but a router holds at most 4 per color on wse3. note: assign a different channel to some of the streams, at the cost of an additional color"
+}

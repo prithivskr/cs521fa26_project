@@ -1,0 +1,59 @@
+{
+  "rpc_symbols": [
+    {
+      "id": 3,
+      "immutable": 0,
+      "kind": "Var",
+      "name": "vecB",
+      "sym_name": "__vecB_ptr",
+      "type": "[*]f32"
+    },
+    {
+      "id": 1,
+      "immutable": 0,
+      "kind": "Var",
+      "name": "matA",
+      "sym_name": "__matA_ptr",
+      "type": "[*]f32"
+    },
+    {
+      "id": 2,
+      "immutable": 0,
+      "kind": "Var",
+      "name": "vecX",
+      "sym_name": "__vecX_ptr",
+      "type": "[*]f32"
+    },
+    {
+      "id": 4,
+      "immutable": 0,
+      "kind": "Var",
+      "name": "vecY",
+      "sym_name": "__vecY_ptr",
+      "type": "[*]f32"
+    },
+    {
+      "id": 5,
+      "immutable": 0,
+      "kind": "Var",
+      "name": "__benchmark_start",
+      "sym_name": "____benchmark_start_ptr",
+      "type": "[*]u16"
+    },
+    {
+      "id": 6,
+      "immutable": 0,
+      "kind": "Var",
+      "name": "__benchmark_stop",
+      "sym_name": "____benchmark_stop_ptr",
+      "type": "[*]u16"
+    },
+    {
+      "id": 7,
+      "kind": "Func",
+      "name": "gemv",
+      "sym_name": "gemv",
+      "type": "void"
+    }
+  ]
+}

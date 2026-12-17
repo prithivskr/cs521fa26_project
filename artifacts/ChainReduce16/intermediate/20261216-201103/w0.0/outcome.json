@@ -1,0 +1,16 @@
+{
+ "ir_hash": "49a5efa80b5e486dfe7e0e2420e11cd97502b695fb3003621f761b1d0708d5e3",
+ "proved": false,
+ "validated": false,
+ "cycles": null,
+ "seconds": {
+  "proof": 3.494
+ },
+ "proof_sha256": "1fb5277e4a0995c9654b8de2e0308b7878daad416648ac0b7b286bd956f9d341",
+ "status": "unproved",
+ "gate": "proof",
+ "error": "proof: Rocq did not close the refinement proof",
+ "feedback": {
+  "rocq": "%nat +\n        (u (7%Z, 0%Z) \"a\" 12%nat +\n         (u (8%Z, 0%Z) \"a\" 12%nat +\n          (u (9%Z, 0%Z) \"a\" 12%nat +\n           (u (10%Z, 0%Z) \"a\" 12%nat +\n            (u (11%Z, 0%Z) \"a\" 12%nat +\n             (u (12%Z, 0%Z) \"a\" 12%nat +\n              (u (13%Z, 0%Z) \"a\" 12%nat +\n               (u (14%Z, 0%Z) \"a\" 12%nat + u (15%Z, 0%Z) \"a\" 12%nat)))))))))))))))%R =\n fold_right Rplus 0%R\n   (Spec.tab 16 (fun x : nat => u (Z.of_nat x, 0%Z) \"a\" 12))\ngoal 14 is:\n (u (0%Z, 0%Z) \"a\" 13%nat +\n  (u (1%Z, 0%Z) \"a\" 13%nat +\n   (u (2%Z, 0%Z) \"a\" 13%nat +\n    (u (3%Z, 0%Z) \"a\" 13%nat +\n     (u (4%Z, 0%Z) \"a\" 13%nat +\n      (u (5%Z, 0%Z) \"a\" 13%nat +\n       (u (6%Z, 0%Z) \"a\" 13%nat +\n        (u (7%Z, 0%Z) \"a\" 13%nat +\n         (u (8%Z, 0%Z) \"a\" 13%nat +\n          (u (9%Z, 0%Z) \"a\" 13%nat +\n           (u (10%Z, 0%Z) \"a\" 13%nat +\n            (u (11%Z, 0%Z) \"a\" 13%nat +\n             (u (12%Z, 0%Z) \"a\" 13%nat +\n              (u (13%Z, 0%Z) \"a\" 13%nat +\n               (u (14%Z, 0%Z) \"a\" 13%nat + u (15%Z, 0%Z) \"a\" 13%nat)))))))))))))))%R =\n fold_right Rplus 0%R\n   (Spec.tab 16 (fun x : nat => u (Z.of_nat x, 0%Z) \"a\" 13))\ngoal 15 is:\n (u (0%Z, 0%Z) \"a\" 14%nat +\n  (u (1%Z, 0%Z) \"a\" 14%nat +\n   (u (2%Z, 0%Z) \"a\" 14%nat +\n    (u (3%Z, 0%Z) \"a\" 14%nat +\n     (u (4%Z, 0%Z) \"a\" 14%nat +\n      (u (5%Z, 0%Z) \"a\" 14%nat +\n       (u (6%Z, 0%Z) \"a\" 14%nat +\n        (u (7%Z, 0%Z) \"a\" 14%nat +\n         (u (8%Z, 0%Z) \"a\" 14%nat +\n          (u (9%Z, 0%Z) \"a\" 14%nat +\n           (u (10%Z, 0%Z) \"a\" 14%nat +\n            (u (11%Z, 0%Z) \"a\" 14%nat +\n             (u (12%Z, 0%Z) \"a\" 14%nat +\n              (u (13%Z, 0%Z) \"a\" 14%nat +\n               (u (14%Z, 0%Z) \"a\" 14%nat + u (15%Z, 0%Z) \"a\" 14%nat)))))))))))))))%R =\n fold_right Rplus 0%R\n   (Spec.tab 16 (fun x : nat => u (Z.of_nat x, 0%Z) \"a\" 14))\ngoal 16 is:\n (u (0%Z, 0%Z) \"a\" 15%nat +\n  (u (1%Z, 0%Z) \"a\" 15%nat +\n   (u (2%Z, 0%Z) \"a\" 15%nat +\n    (u (3%Z, 0%Z) \"a\" 15%nat +\n     (u (4%Z, 0%Z) \"a\" 15%nat +\n      (u (5%Z, 0%Z) \"a\" 15%nat +\n       (u (6%Z, 0%Z) \"a\" 15%nat +\n        (u (7%Z, 0%Z) \"a\" 15%nat +\n         (u (8%Z, 0%Z) \"a\" 15%nat +\n          (u (9%Z, 0%Z) \"a\" 15%nat +\n           (u (10%Z, 0%Z) \"a\" 15%nat +\n            (u (11%Z, 0%Z) \"a\" 15%nat +\n             (u (12%Z, 0%Z) \"a\" 15%nat +\n              (u (13%Z, 0%Z) \"a\" 15%nat +\n               (u (14%Z, 0%Z) \"a\" 15%nat + u (15%Z, 0%Z) \"a\" 15%nat)))))))))))))))%R =\n fold_right Rplus 0%R\n   (Spec.tab 16 (fun x : nat => u (Z.of_nat x, 0%Z) \"a\" 15))\nFile \"./Accepted.v\", line 21, characters 0-4:\nError:  (in proof accepted): Attempt to save an incomplete proof\n(there are remaining open goals)."
+ }
+}

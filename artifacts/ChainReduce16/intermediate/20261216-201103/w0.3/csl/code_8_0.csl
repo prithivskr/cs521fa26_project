@@ -1,0 +1,76 @@
+
+param memcpy_params;
+const sys_mod = @import_module("<memcpy/memcpy>", memcpy_params);
+
+// Colors
+const s1_color_in: color = @get_color(0);
+const s2_color_in: color = @get_color(1);
+const s4_color_in: color = @get_color(2);
+const s8_color_out: color = @get_color(3);
+
+// Benchmarking counters
+const timestamp = @import_module("<time>");
+// Place block
+var a: [16]f32;
+var out: [16]f32;
+var t: [16]f32;
+var __benchmark_start: [3]u16;
+var __benchmark_stop: [3]u16;
+var __a_ptr: [*]f32 = &a;
+var __out_ptr: [*]f32 = &out;
+var ____benchmark_start_ptr: [*]u16 = &__benchmark_start;
+var ____benchmark_stop_ptr: [*]u16 = &__benchmark_stop;
+
+// DSDs
+const s1_in_dsd = @get_dsd(fabin_dsd, .{ .extent = 16, .fabric_color = s1_color_in, .input_queue = @get_input_queue(2) });
+const t_dsd = @get_dsd(mem1d_dsd, .{ .tensor_access = |__index|{16} -> t[__index] });
+const a_dsd = @get_dsd(mem1d_dsd, .{ .tensor_access = |__index|{16} -> a[__index] });
+const s2_in_dsd = @get_dsd(fabin_dsd, .{ .extent = 16, .fabric_color = s2_color_in, .input_queue = @get_input_queue(3) });
+const s4_in_dsd = @get_dsd(fabin_dsd, .{ .extent = 16, .fabric_color = s4_color_in, .input_queue = @get_input_queue(4) });
+const s8_out_dsd = @get_dsd(fabout_dsd, .{ .extent = 16, .fabric_color = s8_color_out, .output_queue = @get_output_queue(2) });
+
+const task_0_id = @get_local_task_id(8);
+const task_1_id = @get_local_task_id(9);
+const task_2_id = @get_local_task_id(10);
+const task_3_id = @get_local_task_id(11);
+task task_slot_0() void {
+    @fmovs(t_dsd, s1_in_dsd, .{ .async = true, .ut_id = @get_ut_id(2), .activate = task_1_id });
+}
+task task_slot_1() void {
+    @fadds(a_dsd, a_dsd, t_dsd);
+    @fmovs(t_dsd, s2_in_dsd, .{ .async = true, .ut_id = @get_ut_id(3), .activate = task_2_id });
+}
+task task_slot_2() void {
+    @fadds(a_dsd, a_dsd, t_dsd);
+    @fmovs(t_dsd, s4_in_dsd, .{ .async = true, .ut_id = @get_ut_id(2), .activate = task_3_id });
+}
+task task_slot_3() void {
+    @fadds(a_dsd, a_dsd, t_dsd);
+    @fmovs(s8_out_dsd, a_dsd);
+    timestamp.get_timestamp(&__benchmark_stop);
+    timestamp.disable_tsc();
+    sys_mod.unblock_cmd_stream();
+}
+
+fn tree1() void {
+    timestamp.enable_tsc();
+    timestamp.get_timestamp(&__benchmark_start);
+    @activate(task_0_id);
+}
+
+comptime {
+    @export_symbol(__a_ptr, "a");
+    @export_symbol(__out_ptr, "out");
+    @export_symbol(____benchmark_start_ptr, "__benchmark_start");
+    @export_symbol(____benchmark_stop_ptr, "__benchmark_stop");
+    @initialize_queue(@get_input_queue(2), .{ .color = s1_color_in });
+    @initialize_queue(@get_input_queue(3), .{ .color = s2_color_in });
+    @initialize_queue(@get_input_queue(4), .{ .color = s4_color_in });
+    @initialize_queue(@get_output_queue(2), .{ .color = s8_color_out });
+    @bind_local_task(task_slot_0, task_0_id);
+    @bind_local_task(task_slot_1, task_1_id);
+    @bind_local_task(task_slot_2, task_2_id);
+    @bind_local_task(task_slot_3, task_3_id);
+
+    @export_symbol(tree1, "tree1");
+}

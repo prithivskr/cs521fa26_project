@@ -18,6 +18,8 @@ repeats=${3:-3}
 
 case $spec in
     GemvCollectives2d) example=benchmarks/gemv-collectives_2d ;;
+    Stencil7ptSpmv) example=benchmarks/7pt-stencil-spmv ;;
+    Gemm8x8) example=benchmarks/gemm-collectives_2d ;;
     *) exit 3 ;;
 esac
 
@@ -31,13 +33,17 @@ if [[ $(git -C "$src" rev-parse HEAD) != "$rev" ]]; then
     git -C "$src" checkout -q "$rev" >&2
 fi
 
+# Benchmarks import ../../benchmark-libs from their src/; keep that layout and
+# let the SDK container (which only sees the working directory) read it.
 rm -rf "$out"
-mkdir -p "$out"
-cp -r "$src/$example/." "$out/"
-patch -s -d "$out" -p1 <"$bench/sdk/$spec.patch"
-cd "$out"
+mkdir -p "$out/example"
+cp -r "$src/$example/." "$out/example/"
+cp -r "$src/benchmarks/benchmark-libs" "$out/"
+patch -s -d "$out/example" -p1 <"$bench/sdk/$spec.patch"
+export APPTAINER_BINDPATH=$out${APPTAINER_BINDPATH:+,$APPTAINER_BINDPATH}
+cd "$out/example"
 
-run_line=$(grep '^cs_python' commands_wse3.sh)
+run_line=$(sed -e ':a' -e '/\\$/{N;s/\\\n/ /;ba' -e '}' commands_wse3.sh | grep '^cs_python')
 samples=()
 kernel=
 for ((i = 1; i <= repeats; i++)); do

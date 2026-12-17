@@ -1,0 +1,16 @@
+{
+ "ir_hash": "20c61d9549698a12e7ec5589c80c1f6efcc82d1f540b3d983087eb2f90895af5",
+ "proved": false,
+ "validated": false,
+ "cycles": null,
+ "seconds": {
+  "proof": 10.744
+ },
+ "proof_sha256": "e022266ac976fc16a59db902778022b164a9dda07a68c8e98f45d72675235f69",
+ "status": "unproved",
+ "gate": "proof",
+ "error": "proof: Rocq did not close the refinement proof",
+ "feedback": {
+  "rocq": "File \"./Accepted.v\", line 20, characters 0-4:\nError:  (in proof accepted): Attempt to save an incomplete proof\n(there are remaining open goals)."
+ }
+}

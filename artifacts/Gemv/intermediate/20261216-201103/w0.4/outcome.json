@@ -1,0 +1,14 @@
+{
+ "ir_hash": "7694238d34ca289f51fcac93e176d55e7552b7c33fb9a62133ee765d3124a971",
+ "proved": true,
+ "validated": false,
+ "cycles": null,
+ "seconds": {
+  "proof": 44.085,
+  "build": 4.203
+ },
+ "proof_sha256": "80a7ddfb3b09c8213b5941c63e6e4856a7d84664de2f78e51266680b6a1944c2",
+ "status": "build_failed",
+ "gate": "build:compile",
+ "error": "compile: exit status 1\nn_dsd, .{ .extent = 8, .fabric_color = pe0_color_in, .input_queue = @get_input_queue(2) });\n                                       ^\ncode_3_0.csl:30:40: note: on 'wse3', 'color' must be specified on the corresponding queue\ncode_1_1.csl:32:40: warning: 'fabric_color' property of DSDs is deprecated on 'wse3'\nconst pe0_in_dsd = @get_dsd(fabin_dsd, .{ .extent = 8, .fabric_color = pe0_color_in, .input_queue = @get_input_queue(2) });\n                                       ^\ncode_1_1.csl:32:40: note: on 'wse3', 'color' must be specified on the corresponding queue\ncode_0_3.csl:31:42: warning: 'fabric_color' property of DSDs is deprecated on 'wse3'\nconst xe0_out_dsd = @get_dsd(fabout_dsd, .{ .extent = 16, .fabric_color = xe0_color_out, .output_queue = @get_output_queue(2) });\n                                         ^\ncode_0_3.csl:31:42: note: on 'wse3', 'color' must be specified on the corresponding queue\ncode_1_1.csl:31:42: warning: 'fabric_color' property of DSDs is deprecated on 'wse3'\nconst xe1_out_dsd = @get_dsd(fabout_dsd, .{ .extent = 16, .fabric_color = xe1_color_out, .output_queue = @get_output_queue(2) });\n                                         ^\ncode_1_1.csl:31:42: note: on 'wse3', 'color' must be specified on the corresponding queue\ncode_0_2.csl:32:42: warning: 'fabric_color' property of DSDs is deprecated on 'wse3'\nconst xs0_out_dsd = @get_dsd(fabout_dsd, .{ .extent = 48, .fabric_color = xs0_color_out, .output_queue = @get_output_queue(2) });\n   "
+}

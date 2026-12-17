@@ -1,0 +1,35 @@
+{
+  "width": 16,
+  "height": 1,
+  "fields": [
+    {
+      "name": "a",
+      "length": 16,
+      "scalar": "f32",
+      "role": "input",
+      "zero_init": false
+    },
+    {
+      "name": "out",
+      "length": 16,
+      "scalar": "f32",
+      "role": "output",
+      "zero_init": false,
+      "download_rect": [
+        0,
+        0,
+        1,
+        1
+      ]
+    }
+  ],
+  "max_words": 12288,
+  "fabric_offsets": [
+    4,
+    1
+  ],
+  "fabric_dims": [
+    23,
+    3
+  ]
+}

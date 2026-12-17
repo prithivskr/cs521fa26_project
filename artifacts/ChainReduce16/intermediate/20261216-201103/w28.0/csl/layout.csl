@@ -1,0 +1,183 @@
+// Memcpy parameters completed by Rocq SpaDA adapter.
+const memcpy = @import_module("<memcpy/get_params>", .{
+  .width = 16,
+  .height = 1
+});
+layout {
+    // Rectangle and code setup
+    @set_rectangle(16, 1);
+    for (@range(i16, 0, 1, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_tile_code(pe_x, pe_y, "code_0_0.csl", .{ .memcpy_params = memcpy.get_params(pe_x), });
+        }
+    }
+
+    for (@range(i16, 1, 2, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_tile_code(pe_x, pe_y, "code_1_0.csl", .{ .memcpy_params = memcpy.get_params(pe_x), });
+        }
+    }
+
+    for (@range(i16, 2, 3, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_tile_code(pe_x, pe_y, "code_2_0.csl", .{ .memcpy_params = memcpy.get_params(pe_x), });
+        }
+    }
+
+    for (@range(i16, 3, 4, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_tile_code(pe_x, pe_y, "code_3_0.csl", .{ .memcpy_params = memcpy.get_params(pe_x), });
+        }
+    }
+
+    for (@range(i16, 4, 5, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_tile_code(pe_x, pe_y, "code_4_0.csl", .{ .memcpy_params = memcpy.get_params(pe_x), });
+        }
+    }
+
+    for (@range(i16, 5, 6, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_tile_code(pe_x, pe_y, "code_5_0.csl", .{ .memcpy_params = memcpy.get_params(pe_x), });
+        }
+    }
+
+    for (@range(i16, 6, 7, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_tile_code(pe_x, pe_y, "code_6_0.csl", .{ .memcpy_params = memcpy.get_params(pe_x), });
+        }
+    }
+
+    for (@range(i16, 7, 8, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_tile_code(pe_x, pe_y, "code_7_0.csl", .{ .memcpy_params = memcpy.get_params(pe_x), });
+        }
+    }
+
+    for (@range(i16, 8, 9, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_tile_code(pe_x, pe_y, "code_8_0.csl", .{ .memcpy_params = memcpy.get_params(pe_x), });
+        }
+    }
+
+    for (@range(i16, 9, 10, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_tile_code(pe_x, pe_y, "code_9_0.csl", .{ .memcpy_params = memcpy.get_params(pe_x), });
+        }
+    }
+
+    for (@range(i16, 10, 11, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_tile_code(pe_x, pe_y, "code_10_0.csl", .{ .memcpy_params = memcpy.get_params(pe_x), });
+        }
+    }
+
+    for (@range(i16, 11, 12, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_tile_code(pe_x, pe_y, "code_11_0.csl", .{ .memcpy_params = memcpy.get_params(pe_x), });
+        }
+    }
+
+    for (@range(i16, 12, 13, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_tile_code(pe_x, pe_y, "code_12_0.csl", .{ .memcpy_params = memcpy.get_params(pe_x), });
+        }
+    }
+
+    for (@range(i16, 13, 14, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_tile_code(pe_x, pe_y, "code_13_0.csl", .{ .memcpy_params = memcpy.get_params(pe_x), });
+        }
+    }
+
+    for (@range(i16, 14, 15, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_tile_code(pe_x, pe_y, "code_14_0.csl", .{ .memcpy_params = memcpy.get_params(pe_x), });
+        }
+    }
+
+    for (@range(i16, 15, 16, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_tile_code(pe_x, pe_y, "code_15_0.csl", .{ .memcpy_params = memcpy.get_params(pe_x), });
+        }
+    }
+
+    // Routes
+
+    for (@range(i16, 0, 1, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_color_config(pe_x, pe_y, @get_color(0), .{ .routes = .{ .rx = .{EAST}, .tx = .{RAMP} } });
+
+        }
+    }
+
+    for (@range(i16, 1, 2, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_color_config(pe_x, pe_y, @get_color(0), .{ .routes = .{ .rx = .{RAMP}, .tx = .{WEST} } });
+
+        }
+    }
+
+    for (@range(i16, 2, 4, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_color_config(pe_x, pe_y, @get_color(1), .{ .routes = .{ .rx = .{RAMP}, .tx = .{WEST} }, .switches = .{ .pos1 = .{ .rx = EAST } } });
+        }
+    }
+
+    for (@range(i16, 1, 2, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_color_config(pe_x, pe_y, @get_color(1), .{ .routes = .{ .rx = .{EAST}, .tx = .{RAMP, WEST} }, .filter = .{ .kind = .{ .counter = true }, .count_data = true, .init_counter = (2 - pe_x) * 16, .limit1 = 31, .max_counter = 15 } });
+        }
+    }
+
+    for (@range(i16, 0, 1, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_color_config(pe_x, pe_y, @get_color(1), .{ .routes = .{ .rx = .{EAST}, .tx = .{RAMP} }, .filter = .{ .kind = .{ .counter = true }, .count_data = true, .init_counter = 0, .limit1 = 31, .max_counter = 15 } });
+        }
+    }
+
+    for (@range(i16, 4, 8, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_color_config(pe_x, pe_y, @get_color(2), .{ .routes = .{ .rx = .{RAMP}, .tx = .{WEST} }, .switches = .{ .pos1 = .{ .rx = EAST } } });
+        }
+    }
+
+    for (@range(i16, 1, 4, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_color_config(pe_x, pe_y, @get_color(2), .{ .routes = .{ .rx = .{EAST}, .tx = .{RAMP, WEST} }, .filter = .{ .kind = .{ .counter = true }, .count_data = true, .init_counter = (4 - pe_x) * 16, .limit1 = 63, .max_counter = 15 } });
+        }
+    }
+
+    for (@range(i16, 0, 1, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_color_config(pe_x, pe_y, @get_color(2), .{ .routes = .{ .rx = .{EAST}, .tx = .{RAMP} }, .filter = .{ .kind = .{ .counter = true }, .count_data = true, .init_counter = 0, .limit1 = 63, .max_counter = 15 } });
+        }
+    }
+
+    for (@range(i16, 8, 16, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_color_config(pe_x, pe_y, @get_color(3), .{ .routes = .{ .rx = .{RAMP}, .tx = .{WEST} }, .switches = .{ .pos1 = .{ .rx = EAST } } });
+        }
+    }
+
+    for (@range(i16, 1, 8, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_color_config(pe_x, pe_y, @get_color(3), .{ .routes = .{ .rx = .{EAST}, .tx = .{RAMP, WEST} }, .filter = .{ .kind = .{ .counter = true }, .count_data = true, .init_counter = (8 - pe_x) * 16, .limit1 = 127, .max_counter = 15 } });
+        }
+    }
+
+    for (@range(i16, 0, 1, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_color_config(pe_x, pe_y, @get_color(3), .{ .routes = .{ .rx = .{EAST}, .tx = .{RAMP} }, .filter = .{ .kind = .{ .counter = true }, .count_data = true, .init_counter = 0, .limit1 = 127, .max_counter = 15 } });
+        }
+    }
+
+    // Extern fields
+    @export_name("a", [*]f32, true);
+    @export_name("out", [*]f32, true);
+    @export_name("__benchmark_start", [*]u16, true);
+    @export_name("__benchmark_stop", [*]u16, true);
+
+    // Kernel
+    @export_name("treer", fn()void);
+}

@@ -1,0 +1,124 @@
+{
+  "theorem": "Audit.Accepted.accepted",
+  "statement": "ChainReduce16.Spec.valid candidate schedule",
+  "job": "ChainReduce16",
+  "params": {
+    "spec": "ChainReduce16.v",
+    "module": "Spec"
+  },
+  "arithmetic": "real",
+  "assumptions": [
+    "ClassicalDedekindReals.sig_forall_dec",
+    "FunctionalExtensionality.functional_extensionality_dep"
+  ],
+  "proof_sha256": "841f917c33ee5258fcff36e7526b4889e6910c7a710f7a3148ad6e1c4ef18386",
+  "ir_sha256": "6065389f6f23854f7afcf86a12f314f2bc72aa1d0a7898a31210a02adcb54e45",
+  "model_sha256": "b153e21bf468f7f81e0f4979f1a1d72b274202e141d3f3e06542bf30f2609c7a",
+  "vo_sha256": "37799a0d3e669cbdfcad821ccd2cb3787cb0fdbe7e96fe8ac5850d711b2cad20",
+  "abi": {
+    "width": 16,
+    "height": 1,
+    "fields": [
+      {
+        "name": "a",
+        "length": 16,
+        "scalar": "f32",
+        "role": "input",
+        "zero_init": false
+      },
+      {
+        "name": "out",
+        "length": 16,
+        "scalar": "f32",
+        "role": "output",
+        "zero_init": false,
+        "download_rect": [
+          0,
+          0,
+          1,
+          1
+        ]
+      }
+    ],
+    "max_words": 12288,
+    "fabric_offsets": [
+      4,
+      1
+    ],
+    "fabric_dims": [
+      23,
+      3
+    ]
+  },
+  "schedule": [
+    [
+      1,
+      0
+    ],
+    [
+      3,
+      0
+    ],
+    [
+      2,
+      0
+    ],
+    [
+      5,
+      0
+    ],
+    [
+      7,
+      0
+    ],
+    [
+      6,
+      0
+    ],
+    [
+      4,
+      0
+    ],
+    [
+      9,
+      0
+    ],
+    [
+      11,
+      0
+    ],
+    [
+      10,
+      0
+    ],
+    [
+      13,
+      0
+    ],
+    [
+      15,
+      0
+    ],
+    [
+      14,
+      0
+    ],
+    [
+      12,
+      0
+    ],
+    [
+      8,
+      0
+    ],
+    [
+      0,
+      0
+    ]
+  ],
+  "limits": {
+    "seconds": 600,
+    "memory_bytes": 8589934592,
+    "log_bytes": 67108864
+  }
+}

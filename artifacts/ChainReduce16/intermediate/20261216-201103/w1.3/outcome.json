@@ -1,0 +1,15 @@
+{
+ "ir_hash": "68564b3f250862848d7206a139cb92150d6c1ead8c5cb7a4f6b96f3c08da26fa",
+ "proved": true,
+ "validated": true,
+ "cycles": 6253,
+ "seconds": {
+  "proof": 12.039,
+  "build": 6.096,
+  "simulate": 2.474,
+  "profile": 0.021
+ },
+ "proof_sha256": "841f917c33ee5258fcff36e7526b4889e6910c7a710f7a3148ad6e1c4ef18386",
+ "status": "measured",
+ "error": ""
+}

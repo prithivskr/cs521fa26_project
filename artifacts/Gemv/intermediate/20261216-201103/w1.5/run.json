@@ -1,0 +1,10 @@
+{
+ "cycles": null,
+ "pe_cycles": [],
+ "status": "stall",
+ "kernel": "gemv2d",
+ "grid": [
+  4,
+  4
+ ]
+}

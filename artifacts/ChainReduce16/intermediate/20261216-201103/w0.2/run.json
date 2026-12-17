@@ -1,0 +1,10 @@
+{
+ "cycles": null,
+ "pe_cycles": [],
+ "status": "stall",
+ "kernel": "chain",
+ "grid": [
+  16,
+  1
+ ]
+}

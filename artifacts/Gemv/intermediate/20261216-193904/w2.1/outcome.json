@@ -1,0 +1,14 @@
+{
+ "ir_hash": "a7bd30f2846e23f2f0707b0e024339c4ea8a4d8fbb254a992a3909d3184c898b",
+ "proved": true,
+ "validated": false,
+ "cycles": null,
+ "seconds": {
+  "proof": 67.0,
+  "build": 1.32
+ },
+ "proof_sha256": "21703f36ddbca447ddea29c52781229e6356600a9f91eaef5c7c22cf8d79f987",
+ "status": "build_failed",
+ "gate": "build:lower",
+ "error": "lower: exit status 1: AssertionError: Expected up to two DSDs for key east, got ['east_out_dsd', 'east_out_dsd', 'east_out_dsd']."
+}

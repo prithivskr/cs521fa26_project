@@ -8,88 +8,84 @@ See [`DESIGN.md`](DESIGN.md) for the full trust boundary, proof-gate invariants,
 
 ---
 
-## Docker shell (Linux x86-64)
+## Quick start
 
-From the repository root, use Docker with BuildKit. No host Nix install is needed.
-Put the [Cerebras SDK 2.10.1](https://www.cerebras.ai/developers/sdk-request)
-archive in a directory **by itself** as `cerebras-sdk.tar.gz`. Pass that directory
-as the `sdk` build context, not your home directory, the repo, or `/nix/store`.
-Expect about 3.43 GB for the initial SDK transfer. The default `full` image
-installs the hash-pinned SDK and locked Python packages at build time. No archive
-mount or dependency downloads are needed at launch.
+Open the [Docker or Nix shell](../README.md#docker) and run these commands from
+the repository root (`/home/compiler` in Docker). `./compiler/run` preserves
+your working directory. Its locked Python environment includes SpaDA; the
+compiler does not need a separate SpaDA checkout.
+
+### Inspect a spec without calling a model
 
 ```bash
-docker build --build-context sdk=/path/to/sdk-directory -t spada-compiler:full .
-mkdir -p output
-docker run --rm -it --device /dev/fuse \
-  --security-opt seccomp=unconfined --security-opt systempaths=unconfined \
-  --security-opt apparmor=unconfined \
-  -e OPENAI_BASE_URL -e OPENAI_API_KEY -e OPENAI_MODEL \
-  -v "$PWD/output:/output" spada-compiler:full
+./compiler/run public --spec compiler/examples/PingDouble.v
 ```
 
-This opens the default Nix development shell in `/home/compiler` as UID 1000.
-Use the commands below without `nix develop`; write bundles to `-o /output/ping_out`
-to keep them after exit. Pass model credentials only at runtime. The SDK runs
-[Apptainer inside Docker](https://apptainer.org/docs/admin/main/installation.html#running-inside-docker),
-which needs user namespaces, FUSE and relaxed isolation. Use a trusted host and
-inputs. Omit the AppArmor flag on hosts without AppArmor.
+`public` compiles and checks the spec, extracts the grid and host interface
+(ABI), then prints the prompt and tool schemas. It does not synthesize a kernel.
+For a larger example, substitute `artifacts/Gemm8x8/spec.v` with the
+[artifacts mount](../README.md#inside-either-container) in place.
 
-For proofs without the SDK, no extra devices or security options are needed.
-Passing a command runs it in the same environment instead of opening Bash:
+### Synthesize a kernel and proof
 
-```bash
-docker build --target proofs -t spada-compiler:proofs .
-docker run --rm spada-compiler:proofs ./compiler/run public --spec compiler/examples/PingDouble.v
-```
-
-### Publishing to Docker Hub
-
-**Do not redistribute the full image without written permission from Cerebras.**
-Set `DOCKERHUB_USER` to your Docker Hub username to publish the SDK-free image built above:
+[Configure a model](../README.md#run-the-agentic-compiler) with native tool
+calling. Pass just the spec to `compile` for a fresh search. In the SDK-free
+shell, use:
 
 ```bash
-docker login
-docker tag spada-compiler:proofs "$DOCKERHUB_USER/spada-compiler:proofs"
-docker push "$DOCKERHUB_USER/spada-compiler:proofs"
-```
-
-## Quick Start: Compile a Math Spec
-
-Enter the Nix shell from the repository root (`nix develop` for Rocq + Cerebras SDK; `nix develop .#proofs` for proof-only runs without the SDK):
-
-```bash
-nix develop
-
-# Point at any OpenAI-compatible Chat Completions endpoint
-export OPENAI_BASE_URL="https://your-provider.example/v1"
-export OPENAI_API_KEY="sk-..."
-export OPENAI_MODEL="your-model-id"
-# optional: export OPENAI_REASONING_EFFORT="low"   # low | medium | high | none
-
-# Compile a Rocq spec with explicit job bounds -> standalone Cerebras bundle
 ./compiler/run compile compiler/examples/PingDouble.v \
-  --tokens 200000 \
-  --launches 10 \
-  --seconds 1800 \
-  -o ./ping_out
+  --proof-only --tokens 200000 --seconds 1800 -o output/ping-proof
 ```
 
-`./compiler/run` preserves your current working directory, so relative paths work from the repo root or `compiler/`.
+In the full shell, omit `--proof-only` to build and measure proved submissions.
+The agent sees the first failed check or measured performance, and can revise
+its kernel and proof. The compiler rechecks the selected candidate before export.
 
-### Output Bundle (`-o <dir>`)
+```bash
+./compiler/run compile compiler/examples/PingDouble.v \
+  --tokens 200000 --launches 10 --seconds 1800 -o output/ping-device
+```
 
-| Artifact | Present when | Description |
+The bounds apply to **each search strategy**. Preparation and fresh final
+validation run outside the search budget. A budget is not a guarantee of success.
+
+### Certify a saved kernel without a model
+
+`--ir` selects direct compilation instead of search. Use the matching spec and
+Ltac1 script, not `evidence.json` or the compiled binary. This example works
+in either shell:
+
+```bash
+p=artifacts/Gemm8x8
+./compiler/run compile "$p/spec.v" \
+  --ir "$p/program/ir.json" --proof "$p/program/proof.ltac" \
+  --proof-only -o output/gemm-direct
+```
+
+Remove `--proof-only` and pick a new output path to rebuild and time the same
+IR. See the [artifact guide](../artifacts/README.md) for all four workloads,
+including the original module name required by the ChainReduce16 proof.
+
+### Output bundle
+
+`-o` must name a directory that does not exist. Without `-o`, the bundle goes
+in the run's `program/` directory. On success, `PASS` prints both the bundle
+and the evidence directory.
+
+| File | Present when | Contents |
 | --- | --- | --- |
-| `ir.json` | always | Checked canonical SpaDA IR re-exported from the proved Rocq term |
-| `abi.json` | always | `GridABI` extracted directly from Rocq (`width`, `height`, external fields) |
-| `proof.v` | agent/manual proof | Exact Rocq Ltac1 tactic script |
-| `evidence.json` | always | Theorem statement, assumptions audit, IR/model/`.vo`/proof SHA-256 digests, PE schedule |
-| `layout.csl`, `*.csl` | unless `--proof-only` | Lowered CSL emitted verbatim by SpaDA |
-| `out/` | unless `--proof-only` | Compiled WSE-3 ELF binaries from `cslc` |
-| `build.json`, `run.json` | unless `--proof-only` | Build manifest and simulator cycle/TSC metrics |
+| `ir.json` | always | Canonical SpaDA IR re-exported from the proved Rocq term |
+| `abi.json` | always | PE grid, external fields and host transfer regions |
+| `proof.v` | agent/manual proof | Ltac1 tactic script, reusable with `--proof` |
+| `evidence.json` | always | Theorem, assumptions, hashes and PE schedule |
+| `layout.csl`, `code_*.csl` | full run | CSL from SpaDA |
+| `out/` | full run | Compiled WSE-3 ELFs |
+| `build.json`, `run.json` | full run | Build manifest, simulator cycles and PE timestamps |
 
-Full staging logs, workspaces, and candidate archives are recorded under `compiler/.work/compile-<timestamp>-<rand>/` (with `manifest.json`).
+If no candidate passes, inspect the printed `compiler/.work/compile-…/` path.
+`manifest.json` records the inputs and stages; `arms/<strategy>/archive/` holds
+search submissions. In the [Docker examples](../README.md#docker), these
+directories persist under `output/work/` on the host.
 
 ---
 
@@ -150,25 +146,14 @@ Every bound can be passed via CLI flag or `SPADA_*` environment variable (CLI fl
 | Context compaction threshold | `--context-tokens` | `SPADA_CONTEXT_TOKENS` | `32000` | `2048 .. 1000000` |
 | Final verification repeats | `--repeats` | — | `1` (`3` on `search`) | `1 .. 20` |
 
-### Direct Compilation Mode (No LLM)
-
-If you already have a SpaDA IR JSON and Ltac1 proof script, compile directly without any model credentials:
-
-```bash
-./compiler/run compile compiler/examples/PingDouble.v \
-  --ir path/to/kernel.json \
-  --proof path/to/proof.ltac \
-  -o ./ping_out              # add --proof-only to skip lowering/cslc/simulator
-```
-
 ---
 
 ## CLI Reference
 
 | Command | Purpose |
 | --- | --- |
-| `./compiler/run compile [SPEC.v] [-o DIR] [bounds]` | Synthesize (or directly certify with `--ir`/`--proof`), lower, build, simulate, and emit a program bundle |
-| `./compiler/run public [--spec SPEC.v] [--feedback F]` | Print the exact system prompt and tool schemas sent to the model (no staging) |
+| `./compiler/run compile [SPEC.v] [-o DIR] [bounds]` | Synthesize (or directly certify with `--ir`/`--proof`), lower, build, simulate and emit a program bundle |
+| `./compiler/run public [--spec SPEC.v] [--feedback F]` | Check a standalone spec in a temporary directory and print the prompt and tool schemas without a model call |
 | `./compiler/run search [--spec SPEC.v \| --tile MT,KT,NT] ...` | Run budgeted synthesis/optimization arms (`search` enforces pilot caps: 500k tokens, 50 launches, 7200s) |
 | `./compiler/run replay SOURCE [--proof-only]` | Re-prove (and optionally rebuild/simulate) an archived candidate, directory, or IR JSON |
 | `./compiler/run diagnose CANDIDATE [--region Q:TARGET]` | List region IDs, or run one `time:`/`exec:`/`wait:` deep hardware probe on a measured candidate |
@@ -209,62 +194,19 @@ Cells outside the upload rectangle are scratch: specs built on
 | `role` | `Input \| Output \| InOut` | `Input`/`InOut` uploaded before launch; `Output`/`InOut` downloaded after launch |
 | `zero_init` | `bool` | If `true`, host uploads `+0.0f` before launch and field starts initialized in `ir_check`; if `false` on an `Output`, field starts **uninitialized** and must be written before read |
 
-#### Minimal working spec (`examples/PingDouble.v`)
+#### Start from a working spec
 
-Wrap the human/agent-facing description in `(* BEGIN PUBLIC CONTRACT *)` ... `(* END PUBLIC CONTRACT *)` — that block is injected verbatim into the agent's prompt and `inspect("contract")`.
+- [PingDouble.v](examples/PingDouble.v) spells out the initial memory,
+  expected result and execution obligations for two PEs.
+- [Gemm8x8/spec.v](../artifacts/Gemm8x8/spec.v) defines a mathematical
+  `correct` predicate and uses [`SymRun.std_valid`](SymRun.v) for the common
+  execution and safety obligations. Its [proof script](../artifacts/Gemm8x8/program/proof.ltac)
+  shows how to discharge them.
 
-```coq
-From Stdlib Require Import Reals ZArith List String Bool Arith Lia.
-From SpatialCSL Require Import SpadaIR SpadaSemantics SpadaArithmetic SpadaDataflow SpadaRaces SpadaDeadlock JobSpec.
-Import ListNotations Spada JobSpec.
-Open Scope list_scope.
-
-Module Spec <: JobSpec.JOB_SPEC.
-
-(* BEGIN PUBLIC CONTRACT *)
-(** 2x1 vector send-and-double over the exact reals.
-    PE (0,0) holds input u[4] and sends it east to PE (1,0);
-    PE (1,0) writes v[i] = 2 * u_00[i] for i in 0..3. *)
-
-Definition grid : nat * nat := (2, 1).
-
-Definition abi : list external_field := [
-  ExtField "u"%string 4 F32 Input false;
-  ExtField "v"%string 4 F32 Output false
-].
-(* END PUBLIC CONTRACT *)
-
-Definition pes : list pe := grid_pes grid.
-
-Definition init_cell (U : pe -> nat -> R) (S : pe -> identifier -> nat -> R)
-  (p : pe) (f : identifier) (n : nat) : R :=
-  if id_dec f (named "u"%string) then U p n else S p f n.
-
-Definition initial (k : kernel) (U : pe -> nat -> R)
-  (S : pe -> identifier -> nat -> R) : pe -> @memory R :=
-  fun p f =>
-    match field_len_at F32 k p f with
-    | Some len => map (init_cell U S p f) (seq 0 len)
-    | None => []
-    end.
-
-Definition expected_v (U : pe -> nat -> R) : list R :=
-  map (fun i => (U (0%Z, 0%Z) i + U (0%Z, 0%Z) i)%R) (seq 0 4).
-
-Definition valid (k : kernel) (sched : list pe) : Prop :=
-  abi_shape grid abi k = true /\
-  (forall U S, exists ms pc sto,
-     @run_phased _ JobSpec.real_ops k sched (initial k U S) (fun _ => 0%nat) (fun _ => []) =
-       Some (ms, pc, sto) /\
-     (forall p, exists ts, @pe_program _ JobSpec.real_ops k p = Some ts /\ pc p = List.length ts) /\
-     (forall d, sto d = []) /\
-     ms (1%Z, 0%Z) (named "v"%string) = expected_v U) /\
-  (forall p, ~ In p pes -> @pe_program _ JobSpec.real_ops k p = Some []) /\
-  race_free k = true /\
-  deadlock_free k.
-
-End Spec.
-```
+Wrap the agent-facing description, grid and ABI in `(* BEGIN PUBLIC CONTRACT *)`
+and `(* END PUBLIC CONTRACT *)`. The compiler exposes that section to the
+model; if the markers are absent it uses the whole spec. Rocq checks the
+actual `valid` definition, not the prose.
 
 #### Rules & checklist for a standalone spec
 
@@ -329,25 +271,16 @@ Layer 4 — Plugins, CLI & Experiment Drivers
 
 ### Environment Setup
 
-Prerequisites:
-- Nix with flakes enabled (`flake.nix` provides Rocq 9.1.1, Stdlib, OCaml, Python 3.13, and in the default shell Cerebras SDK 2.10.1 + Apptainer)
-- Both Nix shells include `uv` (Python dependencies pinned in [`pyproject.toml`](pyproject.toml) and [`uv.lock`](uv.lock))
-- `bun` on `PATH` only if using `--transport cf`
-
-```bash
-# Full shell (Rocq + Cerebras SDK: cslc, cs_python)
-nix develop
-
-# Proof-only shell (no Cerebras SDK tarball needed)
-nix develop .#proofs
-```
+Both [development environments](../README.md#docker) provide `uv` and Python
+3.13. Dependencies are pinned in [`pyproject.toml`](pyproject.toml) and
+[`uv.lock`](uv.lock). Only `--transport cf` requires a separate `bun` installation.
 
 ### Running Tests
 
 Run from the repository root inside `nix develop` (or `nix develop .#proofs`, where SDK simulator tests skip cleanly):
 
 ```bash
-# Full test suite (all 12 modules, including Rocq proofs and PingDouble WSE-3 E2E)
+# Full test suite, including Rocq proofs and PingDouble WSE-3 E2E
 cd compiler
 export LD_LIBRARY_PATH="$(dirname "$(c++ -print-file-name=libstdc++.so.6)")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 uv run --locked --python "$PYTHON" python -B -m unittest discover -s tests -p "test_*.py" -v

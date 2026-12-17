@@ -1,0 +1,61 @@
+{
+  "width": 4,
+  "height": 4,
+  "fields": [
+    {
+      "name": "matA",
+      "length": 32,
+      "scalar": "f32",
+      "role": "input",
+      "zero_init": false
+    },
+    {
+      "name": "vecX",
+      "length": 16,
+      "scalar": "f32",
+      "role": "input",
+      "zero_init": false,
+      "upload_rect": [
+        0,
+        0,
+        1,
+        1
+      ]
+    },
+    {
+      "name": "vecB",
+      "length": 32,
+      "scalar": "f32",
+      "role": "input",
+      "zero_init": false,
+      "upload_rect": [
+        0,
+        0,
+        1,
+        1
+      ]
+    },
+    {
+      "name": "vecY",
+      "length": 32,
+      "scalar": "f32",
+      "role": "output",
+      "zero_init": false,
+      "download_rect": [
+        3,
+        3,
+        1,
+        1
+      ]
+    }
+  ],
+  "max_words": 12288,
+  "fabric_offsets": [
+    4,
+    1
+  ],
+  "fabric_dims": [
+    11,
+    6
+  ]
+}

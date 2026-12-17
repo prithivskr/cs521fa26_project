@@ -1,0 +1,3 @@
+apply SymRun.std_valid_intro; [vm_compute; reflexivity|].
+intros u S ms H. unfold correct, cells. rewrite !H. SymRun.sym_cells.
+unfold tab, rsum, atPE. cbn. SymRun.cells_eq.

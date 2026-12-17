@@ -1,0 +1,189 @@
+{
+  "theorem": "Audit.Accepted.accepted",
+  "statement": "Gemm8x8.Spec.valid candidate schedule",
+  "job": "Gemm8x8",
+  "params": {
+    "spec": "Gemm8x8.v",
+    "module": "Spec"
+  },
+  "arithmetic": "real",
+  "assumptions": [
+    "ClassicalDedekindReals.sig_forall_dec",
+    "FunctionalExtensionality.functional_extensionality_dep"
+  ],
+  "proof_sha256": "34cbdcbc20d2ac7b81d86ef75e20dd20157f0f352adffa1f91da5f2b45276b5f",
+  "ir_sha256": "c635c42ba9ca9929950c5ca3910bee248013fadbf8983661e2190182e9f67d19",
+  "model_sha256": "3655765319ae162e6cf285aababed578c6c3f849b90ca7527534b54442262a9f",
+  "vo_sha256": "f24e833f3ec68adf411014126a76139bb7a23b85cd34d4fd9e6e48b6d18b6ba8",
+  "abi": {
+    "width": 4,
+    "height": 4,
+    "fields": [
+      {
+        "name": "matA",
+        "length": 4,
+        "scalar": "f32",
+        "role": "input",
+        "zero_init": false
+      },
+      {
+        "name": "matB",
+        "length": 4,
+        "scalar": "f32",
+        "role": "input",
+        "zero_init": false
+      },
+      {
+        "name": "matC",
+        "length": 4,
+        "scalar": "f32",
+        "role": "output",
+        "zero_init": false
+      }
+    ],
+    "max_words": 12288,
+    "fabric_offsets": [
+      4,
+      1
+    ],
+    "fabric_dims": [
+      11,
+      6
+    ]
+  },
+  "schedule": [
+    [
+      0,
+      0
+    ],
+    [
+      1,
+      0
+    ],
+    [
+      2,
+      0
+    ],
+    [
+      3,
+      0
+    ],
+    [
+      0,
+      1
+    ],
+    [
+      1,
+      1
+    ],
+    [
+      2,
+      1
+    ],
+    [
+      3,
+      1
+    ],
+    [
+      0,
+      2
+    ],
+    [
+      1,
+      2
+    ],
+    [
+      2,
+      2
+    ],
+    [
+      3,
+      2
+    ],
+    [
+      0,
+      3
+    ],
+    [
+      1,
+      3
+    ],
+    [
+      2,
+      3
+    ],
+    [
+      3,
+      3
+    ],
+    [
+      3,
+      3
+    ],
+    [
+      3,
+      2
+    ],
+    [
+      3,
+      1
+    ],
+    [
+      3,
+      0
+    ],
+    [
+      2,
+      3
+    ],
+    [
+      2,
+      2
+    ],
+    [
+      2,
+      1
+    ],
+    [
+      2,
+      0
+    ],
+    [
+      1,
+      3
+    ],
+    [
+      1,
+      2
+    ],
+    [
+      1,
+      1
+    ],
+    [
+      1,
+      0
+    ],
+    [
+      0,
+      3
+    ],
+    [
+      0,
+      2
+    ],
+    [
+      0,
+      1
+    ],
+    [
+      0,
+      0
+    ]
+  ],
+  "limits": {
+    "seconds": 600,
+    "memory_bytes": 8589934592,
+    "log_bytes": 67108864
+  }
+}

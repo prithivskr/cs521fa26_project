@@ -1,0 +1,164 @@
+// Memcpy parameters completed by Rocq SpaDA adapter.
+const memcpy = @import_module("<memcpy/get_params>", .{
+  .width = 5,
+  .height = 5
+});
+layout {
+    // Rectangle and code setup
+    @set_rectangle(5, 5);
+    for (@range(i16, 0, 1, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_tile_code(pe_x, pe_y, "code_0_0.csl", .{ .memcpy_params = memcpy.get_params(pe_x), });
+        }
+    }
+
+    for (@range(i16, 0, 1, 1)) |pe_x| {
+        for (@range(i16, 1, 4, 1)) |pe_y| {
+            @set_tile_code(pe_x, pe_y, "code_0_1.csl", .{ .memcpy_params = memcpy.get_params(pe_x), });
+        }
+    }
+
+    for (@range(i16, 0, 1, 1)) |pe_x| {
+        for (@range(i16, 4, 5, 1)) |pe_y| {
+            @set_tile_code(pe_x, pe_y, "code_0_4.csl", .{ .memcpy_params = memcpy.get_params(pe_x), });
+        }
+    }
+
+    for (@range(i16, 1, 4, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_tile_code(pe_x, pe_y, "code_1_0.csl", .{ .memcpy_params = memcpy.get_params(pe_x), });
+        }
+    }
+
+    for (@range(i16, 1, 4, 1)) |pe_x| {
+        for (@range(i16, 1, 4, 1)) |pe_y| {
+            @set_tile_code(pe_x, pe_y, "code_1_1.csl", .{ .memcpy_params = memcpy.get_params(pe_x), });
+        }
+    }
+
+    for (@range(i16, 1, 4, 1)) |pe_x| {
+        for (@range(i16, 4, 5, 1)) |pe_y| {
+            @set_tile_code(pe_x, pe_y, "code_1_4.csl", .{ .memcpy_params = memcpy.get_params(pe_x), });
+        }
+    }
+
+    for (@range(i16, 4, 5, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_tile_code(pe_x, pe_y, "code_4_0.csl", .{ .memcpy_params = memcpy.get_params(pe_x), });
+        }
+    }
+
+    for (@range(i16, 4, 5, 1)) |pe_x| {
+        for (@range(i16, 1, 4, 1)) |pe_y| {
+            @set_tile_code(pe_x, pe_y, "code_4_1.csl", .{ .memcpy_params = memcpy.get_params(pe_x), });
+        }
+    }
+
+    for (@range(i16, 4, 5, 1)) |pe_x| {
+        for (@range(i16, 4, 5, 1)) |pe_y| {
+            @set_tile_code(pe_x, pe_y, "code_4_4.csl", .{ .memcpy_params = memcpy.get_params(pe_x), });
+        }
+    }
+
+    // Routes
+
+    for (@range(i16, 0, 1, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_color_config(pe_x, pe_y, @get_color(0), .{ .routes = .{ .rx = .{RAMP}, .tx = .{EAST} } });
+            @set_color_config(pe_x, pe_y, @get_color(1), .{ .routes = .{ .rx = .{EAST}, .tx = .{RAMP} } });
+            @set_color_config(pe_x, pe_y, @get_color(2), .{ .routes = .{ .rx = .{RAMP}, .tx = .{SOUTH} } });
+            @set_color_config(pe_x, pe_y, @get_color(3), .{ .routes = .{ .rx = .{SOUTH}, .tx = .{RAMP} } });
+
+        }
+    }
+
+    for (@range(i16, 0, 1, 1)) |pe_x| {
+        for (@range(i16, 1, 4, 1)) |pe_y| {
+            @set_color_config(pe_x, pe_y, @get_color(0), .{ .routes = .{ .rx = .{RAMP}, .tx = .{EAST} } });
+            @set_color_config(pe_x, pe_y, @get_color(1), .{ .routes = .{ .rx = .{EAST}, .tx = .{RAMP} } });
+            @set_color_config(pe_x, pe_y, @get_color(2), .{ .routes = .{ .rx = .{RAMP}, .tx = .{SOUTH} }, .switches = .{ .pos1 = .{ .rx = NORTH, .tx = .{RAMP} } } });
+            @set_color_config(pe_x, pe_y, @get_color(3), .{ .routes = .{ .rx = .{RAMP}, .tx = .{NORTH} }, .switches = .{ .pos1 = .{ .rx = SOUTH, .tx = .{RAMP} } } });
+
+        }
+    }
+
+    for (@range(i16, 0, 1, 1)) |pe_x| {
+        for (@range(i16, 4, 5, 1)) |pe_y| {
+            @set_color_config(pe_x, pe_y, @get_color(0), .{ .routes = .{ .rx = .{RAMP}, .tx = .{EAST} } });
+            @set_color_config(pe_x, pe_y, @get_color(1), .{ .routes = .{ .rx = .{EAST}, .tx = .{RAMP} } });
+            @set_color_config(pe_x, pe_y, @get_color(2), .{ .routes = .{ .rx = .{NORTH}, .tx = .{RAMP} } });
+            @set_color_config(pe_x, pe_y, @get_color(3), .{ .routes = .{ .rx = .{RAMP}, .tx = .{NORTH} } });
+
+        }
+    }
+
+    for (@range(i16, 1, 4, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_color_config(pe_x, pe_y, @get_color(0), .{ .routes = .{ .rx = .{RAMP}, .tx = .{EAST} }, .switches = .{ .pos1 = .{ .rx = WEST, .tx = .{RAMP} } } });
+            @set_color_config(pe_x, pe_y, @get_color(1), .{ .routes = .{ .rx = .{RAMP}, .tx = .{WEST} }, .switches = .{ .pos1 = .{ .rx = EAST, .tx = .{RAMP} } } });
+            @set_color_config(pe_x, pe_y, @get_color(2), .{ .routes = .{ .rx = .{RAMP}, .tx = .{SOUTH} } });
+            @set_color_config(pe_x, pe_y, @get_color(3), .{ .routes = .{ .rx = .{SOUTH}, .tx = .{RAMP} } });
+
+        }
+    }
+
+    for (@range(i16, 1, 4, 1)) |pe_x| {
+        for (@range(i16, 1, 4, 1)) |pe_y| {
+            @set_color_config(pe_x, pe_y, @get_color(0), .{ .routes = .{ .rx = .{RAMP}, .tx = .{EAST} }, .switches = .{ .pos1 = .{ .rx = WEST, .tx = .{RAMP} } } });
+            @set_color_config(pe_x, pe_y, @get_color(1), .{ .routes = .{ .rx = .{RAMP}, .tx = .{WEST} }, .switches = .{ .pos1 = .{ .rx = EAST, .tx = .{RAMP} } } });
+            @set_color_config(pe_x, pe_y, @get_color(2), .{ .routes = .{ .rx = .{RAMP}, .tx = .{SOUTH} }, .switches = .{ .pos1 = .{ .rx = NORTH, .tx = .{RAMP} } } });
+            @set_color_config(pe_x, pe_y, @get_color(3), .{ .routes = .{ .rx = .{RAMP}, .tx = .{NORTH} }, .switches = .{ .pos1 = .{ .rx = SOUTH, .tx = .{RAMP} } } });
+
+        }
+    }
+
+    for (@range(i16, 1, 4, 1)) |pe_x| {
+        for (@range(i16, 4, 5, 1)) |pe_y| {
+            @set_color_config(pe_x, pe_y, @get_color(0), .{ .routes = .{ .rx = .{RAMP}, .tx = .{EAST} }, .switches = .{ .pos1 = .{ .rx = WEST, .tx = .{RAMP} } } });
+            @set_color_config(pe_x, pe_y, @get_color(1), .{ .routes = .{ .rx = .{RAMP}, .tx = .{WEST} }, .switches = .{ .pos1 = .{ .rx = EAST, .tx = .{RAMP} } } });
+            @set_color_config(pe_x, pe_y, @get_color(2), .{ .routes = .{ .rx = .{NORTH}, .tx = .{RAMP} } });
+            @set_color_config(pe_x, pe_y, @get_color(3), .{ .routes = .{ .rx = .{RAMP}, .tx = .{NORTH} } });
+
+        }
+    }
+
+    for (@range(i16, 4, 5, 1)) |pe_x| {
+        for (@range(i16, 0, 1, 1)) |pe_y| {
+            @set_color_config(pe_x, pe_y, @get_color(0), .{ .routes = .{ .rx = .{WEST}, .tx = .{RAMP} } });
+            @set_color_config(pe_x, pe_y, @get_color(1), .{ .routes = .{ .rx = .{RAMP}, .tx = .{WEST} } });
+            @set_color_config(pe_x, pe_y, @get_color(2), .{ .routes = .{ .rx = .{RAMP}, .tx = .{SOUTH} } });
+            @set_color_config(pe_x, pe_y, @get_color(3), .{ .routes = .{ .rx = .{SOUTH}, .tx = .{RAMP} } });
+
+        }
+    }
+
+    for (@range(i16, 4, 5, 1)) |pe_x| {
+        for (@range(i16, 1, 4, 1)) |pe_y| {
+            @set_color_config(pe_x, pe_y, @get_color(0), .{ .routes = .{ .rx = .{WEST}, .tx = .{RAMP} } });
+            @set_color_config(pe_x, pe_y, @get_color(1), .{ .routes = .{ .rx = .{RAMP}, .tx = .{WEST} } });
+            @set_color_config(pe_x, pe_y, @get_color(2), .{ .routes = .{ .rx = .{RAMP}, .tx = .{SOUTH} }, .switches = .{ .pos1 = .{ .rx = NORTH, .tx = .{RAMP} } } });
+            @set_color_config(pe_x, pe_y, @get_color(3), .{ .routes = .{ .rx = .{RAMP}, .tx = .{NORTH} }, .switches = .{ .pos1 = .{ .rx = SOUTH, .tx = .{RAMP} } } });
+
+        }
+    }
+
+    for (@range(i16, 4, 5, 1)) |pe_x| {
+        for (@range(i16, 4, 5, 1)) |pe_y| {
+            @set_color_config(pe_x, pe_y, @get_color(0), .{ .routes = .{ .rx = .{WEST}, .tx = .{RAMP} } });
+            @set_color_config(pe_x, pe_y, @get_color(1), .{ .routes = .{ .rx = .{RAMP}, .tx = .{WEST} } });
+            @set_color_config(pe_x, pe_y, @get_color(2), .{ .routes = .{ .rx = .{NORTH}, .tx = .{RAMP} } });
+            @set_color_config(pe_x, pe_y, @get_color(3), .{ .routes = .{ .rx = .{RAMP}, .tx = .{NORTH} } });
+
+        }
+    }
+
+    // Extern fields
+    @export_name("vecX", [*]f32, true);
+    @export_name("stencil_coeff", [*]f32, true);
+    @export_name("vecY", [*]f32, true);
+    @export_name("__benchmark_start", [*]u16, true);
+    @export_name("__benchmark_stop", [*]u16, true);
+
+    // Kernel
+    @export_name("stencil", fn()void);
+}

@@ -1,0 +1,51 @@
+{
+  "rpc_symbols": [
+    {
+      "id": 1,
+      "immutable": 0,
+      "kind": "Var",
+      "name": "matA",
+      "sym_name": "__matA_ptr",
+      "type": "[*]f32"
+    },
+    {
+      "id": 2,
+      "immutable": 0,
+      "kind": "Var",
+      "name": "matB",
+      "sym_name": "__matB_ptr",
+      "type": "[*]f32"
+    },
+    {
+      "id": 3,
+      "immutable": 0,
+      "kind": "Var",
+      "name": "matC",
+      "sym_name": "__matC_ptr",
+      "type": "[*]f32"
+    },
+    {
+      "id": 4,
+      "immutable": 0,
+      "kind": "Var",
+      "name": "__benchmark_start",
+      "sym_name": "____benchmark_start_ptr",
+      "type": "[*]u16"
+    },
+    {
+      "id": 6,
+      "kind": "Func",
+      "name": "gemm",
+      "sym_name": "gemm",
+      "type": "void"
+    },
+    {
+      "id": 5,
+      "immutable": 0,
+      "kind": "Var",
+      "name": "__benchmark_stop",
+      "sym_name": "____benchmark_stop_ptr",
+      "type": "[*]u16"
+    }
+  ]
+}

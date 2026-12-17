@@ -1,0 +1,89 @@
+% Figures and tables for the agentic-compiler results.
+% Preamble needs: \usepackage{pgfplots,booktabs,tabularx,siunitx}
+%                 \pgfplotsset{compat=1.18}
+% Data: artifacts/README.md, artifacts/*/program/run.json, SDK baselines from
+% bench/sdk_baseline.sh (median of 3). All runs: Claude Opus 5.5, WSE-3 simulator.
+
+% ---------------------------------------------------------------------------
+% Figure 1: paired bars, SDK vs. verified agentic kernel
+\begin{figure*}[t]
+  \centering
+  \pgfplotsset{
+    sdkbars/.style={
+      ybar, bar width=14pt, width=0.44\textwidth, height=5.5cm, ymin=0,
+      symbolic x coords={GEMV,GEMM,Stencil}, xtick=data,
+      scaled y ticks=false, yticklabel style={/pgf/number format/1000 sep={}},
+      nodes near coords, every node near coord/.append style={
+        font=\scriptsize, rotate=90, anchor=west, /pgf/number format/1000 sep={}},
+      enlarge x limits=0.22}}
+  \begin{tikzpicture}
+    \begin{axis}[sdkbars, name=whole, ymax=18000, ylabel={Cycles}, title={Whole job},
+        legend style={at={(1.12,-0.15)}, anchor=north, legend columns=2, draw=none}]
+      \addplot coordinates {(GEMV,12583) (GEMM,9628) (Stencil,9340)};
+      \addplot coordinates {(GEMV,10103) (GEMM,7205) (Stencil,7650)};
+      \legend{Cerebras SDK example\quad, Verified agentic kernel}
+    \end{axis}
+    \begin{axis}[sdkbars, at={(whole.east)}, anchor=west, xshift=1.2cm, ymax=5200,
+        title={Kernel (slowest PE)}]
+      \addplot coordinates {(GEMV,3607) (GEMM,2844) (Stencil,1828)};
+      \addplot coordinates {(GEMV,1308) (GEMM,630) (Stencil,291)};
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Simulated WSE-3 cycles of each Cerebras SDK example and the verified kernel
+    produced by the agentic compiler, under identical host transfers. \emph{Whole job}
+    counts uploads, kernel and readbacks; \emph{kernel} is start-to-finish time on the
+    slowest PE. Lower is better. GEMV is $32{\times}16$ and GEMM $8{\times}8$, both on
+    $4{\times}4$ PEs; the stencil is $5{\times}5{\times}5$ on $5{\times}5$ PEs.}
+  \label{fig:sdk-vs-agentic}
+\end{figure*}
+
+% ---------------------------------------------------------------------------
+% Table 1: the agent's tools
+\begin{table}[t]
+  \centering
+  \small
+  \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{0.42\linewidth} X@{}}
+    \toprule
+    Tool (parameters) & Description \\
+    \midrule
+    \texttt{inspect}(\textit{subject, target}) & Read the contract, Rocq model sources, proof context, grammar or an example. \\
+    \texttt{edit}(\textit{revision, definitions, remove, root}) & Change kernel definitions; creates a new revision. \\
+    \texttt{check}(\textit{revision, root}) & Validate structure and show the proof goal; no cost. \\
+    \texttt{submit}(\textit{revision, root, proof, hypothesis, prediction}) & Prove, then build and simulate; returns cycles or the first failure. \\
+    \texttt{profile}(\textit{kernel}) & Cached measurement of a candidate vs.\ its parent and the best. \\
+    \texttt{diagnose}(\textit{kernel, region}) & One simulator launch probing a bottleneck. \\
+    \texttt{history}() & Summary of candidates, outcomes and remaining budget. \\
+    \texttt{checkout}(\textit{kernel}) & Restore a candidate's definitions to branch from it. \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Tools available to the agent.}
+  \label{tab:tools}
+\end{table}
+
+% ---------------------------------------------------------------------------
+% Table 2: runs, iterations and speedups
+\begin{table*}[t]
+  \centering
+  \small
+  \setlength{\tabcolsep}{5pt}
+  \begin{tabular}{@{}l c c r r r r r r r r@{}}
+    \toprule
+    Problem & PEs & Agents & \shortstack{Model\\calls} & Tokens & Submitted & Proved
+      & Simulated & \shortstack{Best\\found} & \shortstack{Speedup\\(whole)}
+      & \shortstack{Speedup\\(kernel)} \\
+    \midrule
+    GEMV $32{\times}16$             & $4{\times}4$  & 4 & 224 & 8.0M  & 29 & 26 & 10 & 15.8 min & 1.25$\times$ & 2.76$\times$ \\
+    GEMM $8{\times}8$               & $4{\times}4$  & 1 &  37 & 1.85M &  9 &  8 &  3 &  5.2 min & 1.34$\times$ & 4.51$\times$ \\
+    Stencil 7-pt $5{\times}5{\times}5$ & $5{\times}5$ & 1 &  26 & 1.10M &  3 &  3 &  2 &  6.2 min & 1.22$\times$ & 6.28$\times$ \\
+    Chain reduce $K{=}16$           & $1{\times}16$ & 2 & 253 & 3.98M & 12 &  9 &  7 &  3.3 min & --- & --- \\
+    \bottomrule
+  \end{tabular}
+  \caption{Agentic compiler runs (Claude Opus 5.5). \emph{Model calls} counts agent turns;
+    \emph{Submitted} counts distinct kernels sent through the full pipeline (Rocq proof,
+    SpaDA lowering, \texttt{cslc}, simulator); \emph{Simulated} counts those that ran to
+    completion. \emph{Best found} is wall time until the final kernel was submitted.
+    Speedups are SDK cycles divided by agentic cycles under identical host transfers.
+    Chain reduce has no SDK counterpart; the repository's hand-verified chain kernel stalls
+    on the simulator for $K \ge 8$.}
+  \label{tab:runs}
+\end{table*}

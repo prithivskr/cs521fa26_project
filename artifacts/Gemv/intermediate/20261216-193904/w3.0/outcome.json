@@ -1,0 +1,14 @@
+{
+ "ir_hash": "ddf517e8675dc26e9bbcc20b91f94e88e33ff11ca61c3a5752ce1b305cf14624",
+ "proved": true,
+ "validated": false,
+ "cycles": null,
+ "seconds": {
+  "proof": 39.521,
+  "build": 4.781
+ },
+ "proof_sha256": "59c7b583f87f25222083dd7a3ed9c59172a3e2e15fbdc07bf9f4f8e292a49cb8",
+ "status": "build_failed",
+ "gate": "build:lower",
+ "error": "lower: exit status 1: SyntaxError: PEs [0:1, 0:1] would need 7 concurrent output queues (live groups ['channel 6', 'channel 0', 'channel 1', 'channel 2', 'channel 3', 'channel 4', 'channel 5']), but a PE can use at most 6 on wse3. note: a fabric queue is remapped when a new color uses it, and the hardware rejects that while wavelets"
+}

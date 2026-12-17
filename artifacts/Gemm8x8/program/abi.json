@@ -1,0 +1,36 @@
+{
+  "width": 4,
+  "height": 4,
+  "fields": [
+    {
+      "name": "matA",
+      "length": 4,
+      "scalar": "f32",
+      "role": "input",
+      "zero_init": false
+    },
+    {
+      "name": "matB",
+      "length": 4,
+      "scalar": "f32",
+      "role": "input",
+      "zero_init": false
+    },
+    {
+      "name": "matC",
+      "length": 4,
+      "scalar": "f32",
+      "role": "output",
+      "zero_init": false
+    }
+  ],
+  "max_words": 12288,
+  "fabric_offsets": [
+    4,
+    1
+  ],
+  "fabric_dims": [
+    11,
+    6
+  ]
+}

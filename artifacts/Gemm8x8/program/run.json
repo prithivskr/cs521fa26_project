@@ -1,0 +1,328 @@
+{
+  "ok": true,
+  "status": "ok",
+  "debug": null,
+  "kernel": "gemm",
+  "abi": {
+    "width": 4,
+    "height": 4,
+    "fields": [
+      {
+        "name": "matA",
+        "length": 4,
+        "scalar": "f32",
+        "role": "input",
+        "zero_init": false
+      },
+      {
+        "name": "matB",
+        "length": 4,
+        "scalar": "f32",
+        "role": "input",
+        "zero_init": false
+      },
+      {
+        "name": "matC",
+        "length": 4,
+        "scalar": "f32",
+        "role": "output",
+        "zero_init": false
+      }
+    ],
+    "max_words": 12288,
+    "fabric_offsets": [
+      4,
+      1
+    ],
+    "fabric_dims": [
+      11,
+      6
+    ]
+  },
+  "grid": [
+    4,
+    4
+  ],
+  "run_dir": "/home/adhi/cs521fa26_project/compiler/.work/compile-20261216T214251-0fe0ozal/build/device/runs/000-run",
+  "cycles": 7214,
+  "pe_coords": [
+    [
+      0,
+      0
+    ],
+    [
+      1,
+      0
+    ],
+    [
+      2,
+      0
+    ],
+    [
+      3,
+      0
+    ],
+    [
+      0,
+      1
+    ],
+    [
+      1,
+      1
+    ],
+    [
+      2,
+      1
+    ],
+    [
+      3,
+      1
+    ],
+    [
+      0,
+      2
+    ],
+    [
+      1,
+      2
+    ],
+    [
+      2,
+      2
+    ],
+    [
+      3,
+      2
+    ],
+    [
+      0,
+      3
+    ],
+    [
+      1,
+      3
+    ],
+    [
+      2,
+      3
+    ],
+    [
+      3,
+      3
+    ]
+  ],
+  "pe_cycles": [
+    630,
+    596,
+    563,
+    549,
+    596,
+    562,
+    529,
+    515,
+    563,
+    529,
+    496,
+    482,
+    549,
+    515,
+    482,
+    468
+  ],
+  "pe_timestamps": {
+    "start": [
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5
+    ],
+    "stop": [
+      635,
+      601,
+      568,
+      554,
+      601,
+      567,
+      534,
+      520,
+      568,
+      534,
+      501,
+      487,
+      554,
+      520,
+      487,
+      473
+    ]
+  },
+  "extra_u16": {},
+  "extra": {},
+  "sim_stats": {
+    "cycle_count": 7214,
+    "cycles_per_second": 5432.38858199973,
+    "fabric_x": 11,
+    "fabric_y": 6,
+    "hwtile_count": 40,
+    "idle_ce_cycles": 50,
+    "idle_wavelet_cycles": 86,
+    "init_time": 0.06130695343017578,
+    "iotile_count": 4,
+    "nodes": 1,
+    "nultile_count": 56,
+    "sim_stop_cause": "Stopped due to idleness",
+    "sim_time": 1.3279609680175781,
+    "simulated_tile_count": 44,
+    "sunset_count": 0,
+    "threads": 5,
+    "tile_count": 100,
+    "tile_cycles_per_second": 239025.09760798814,
+    "tile_cycles_per_second_per_thread": 47805.01952159763,
+    "total_time": 1.389267921447754
+  },
+  "sim_stop_cause": "Stopped due to idleness",
+  "simulator": {
+    "threads": 5,
+    "rand_seed": 1
+  },
+  "stage": "done",
+  "process": {
+    "returncode": 0,
+    "reason": null,
+    "seconds": 2.767,
+    "timeout": 900.0,
+    "max_bytes": 268435456
+  },
+  "inputs_sha256": {
+    "matA": "bfe149cbc6a3c64cfbc890632144a32b33d7e3c1f027749ba5c8e8e9edf5ed79",
+    "matB": "bfc5896550506c92c2f499bdc11d12e05feeb17924fcdb7405a257f260f60326"
+  },
+  "build": {
+    "ir_sha256": "c635c42ba9ca9929950c5ca3910bee248013fadbf8983661e2190182e9f67d19",
+    "lowered_csl": {
+      "code_0_0.csl": "eccc85652216595867f8db741255c35fa558eef406c612f1dce2d958603145d7",
+      "code_0_1.csl": "0d22d98b24f777e032d1eb6f95f14ec7b77e090dad1d7b31ac167d3c242f37c9",
+      "code_0_2.csl": "753fbc73c0dc09d8fd4de5bc2984836c8ec1d0ec126936d5f4de40ff09e1f4f4",
+      "code_0_3.csl": "4094f53c12ea1f6153f4f952feaaf4cca33b46f8a6b2e61ca399f32043471855",
+      "code_1_0.csl": "d9d6c39666ec85f87121ec1e810a0f2282ee5c96293e1c0d40c47b42c6d2ebf9",
+      "code_1_1.csl": "cd8211ca13647ec91a65ef1f1f70f0c0615702ef4a6328c25aab31084df55315",
+      "code_1_2.csl": "e35eb2cb1fb42ebab3bb03161e2a4ef7983d8b1399c85086dd0c53dd1b494c5a",
+      "code_1_3.csl": "ab35034f1c146e93f9702665a8f8627fca8a1c9d11ee2d642a29e96b442eaa5b",
+      "code_2_0.csl": "361e26830f1b428d745027f244c1997a0f1360d6a4baa4da6850cde041370186",
+      "code_2_1.csl": "1526fe92920355cc323054fb835e108bcc2eb7b64ab4bd01b74107c6ae017939",
+      "code_2_2.csl": "02666f2de8f49c1a2522917b9b5f2b65a136add58e84331cf7af220d04012ef3",
+      "code_2_3.csl": "06c378bd6a6a4c7f280871bad718ed994b78ed4697bcf3403397ce5eea224ac7",
+      "code_3_0.csl": "679094e57b7c8941fc684b33a0c608447c465a4fe56c73fa04c5c69d90e18ec7",
+      "code_3_1.csl": "8f6fdecbf875fcdbe38311fd783b0557b8a79967aca23183163879e5fd3bc8b8",
+      "code_3_2.csl": "039775ba943cd5b9f2413f093b01e63a556a861e2ee80eb46e42344eeccef333",
+      "code_3_3.csl": "2bbd34b34893bdba656fb7948f649d68cae63c93fbc0d27db2792de9f0a278b1",
+      "layout.csl": "66cef1a72240f3f34c9da022d8bd3abcc190999709f549e0762927a3387a63c4"
+    },
+    "csl": {
+      "code_0_0.csl": "eccc85652216595867f8db741255c35fa558eef406c612f1dce2d958603145d7",
+      "code_0_1.csl": "0d22d98b24f777e032d1eb6f95f14ec7b77e090dad1d7b31ac167d3c242f37c9",
+      "code_0_2.csl": "753fbc73c0dc09d8fd4de5bc2984836c8ec1d0ec126936d5f4de40ff09e1f4f4",
+      "code_0_3.csl": "4094f53c12ea1f6153f4f952feaaf4cca33b46f8a6b2e61ca399f32043471855",
+      "code_1_0.csl": "d9d6c39666ec85f87121ec1e810a0f2282ee5c96293e1c0d40c47b42c6d2ebf9",
+      "code_1_1.csl": "cd8211ca13647ec91a65ef1f1f70f0c0615702ef4a6328c25aab31084df55315",
+      "code_1_2.csl": "e35eb2cb1fb42ebab3bb03161e2a4ef7983d8b1399c85086dd0c53dd1b494c5a",
+      "code_1_3.csl": "ab35034f1c146e93f9702665a8f8627fca8a1c9d11ee2d642a29e96b442eaa5b",
+      "code_2_0.csl": "361e26830f1b428d745027f244c1997a0f1360d6a4baa4da6850cde041370186",
+      "code_2_1.csl": "1526fe92920355cc323054fb835e108bcc2eb7b64ab4bd01b74107c6ae017939",
+      "code_2_2.csl": "02666f2de8f49c1a2522917b9b5f2b65a136add58e84331cf7af220d04012ef3",
+      "code_2_3.csl": "06c378bd6a6a4c7f280871bad718ed994b78ed4697bcf3403397ce5eea224ac7",
+      "code_3_0.csl": "679094e57b7c8941fc684b33a0c608447c465a4fe56c73fa04c5c69d90e18ec7",
+      "code_3_1.csl": "8f6fdecbf875fcdbe38311fd783b0557b8a79967aca23183163879e5fd3bc8b8",
+      "code_3_2.csl": "039775ba943cd5b9f2413f093b01e63a556a861e2ee80eb46e42344eeccef333",
+      "code_3_3.csl": "2bbd34b34893bdba656fb7948f649d68cae63c93fbc0d27db2792de9f0a278b1",
+      "layout.csl": "66cef1a72240f3f34c9da022d8bd3abcc190999709f549e0762927a3387a63c4"
+    },
+    "elf": {
+      "out/bin/out_0_0.elf": "f75b44b231743df388cee3b4a6267286d596611908cc3e30db6446c150d1f310",
+      "out/bin/out_10_0.elf": "819172f7fac96cf91202012ae91d5128c761adb0fba7c3808c74bb146115a515",
+      "out/bin/out_11_0.elf": "7e982280e4ff855da9ef114be35f12d557c37ca1d1e69efe8f05f3e1f5c37502",
+      "out/bin/out_12_0.elf": "58686f643151594f1d2eefe6588caa25e0d0a801e1c3482878f21ece507ef2b6",
+      "out/bin/out_13_0.elf": "5c310f472d9f31cb905964dc53d3c721b7466176c177ad0a17de15f472903318",
+      "out/bin/out_14_0.elf": "2c5f0705b346716b131620c036dec668fff870650d178c9fbf69773ee632220b",
+      "out/bin/out_15_0.elf": "568ea80105cf50fd21c0abcb42d1df9b6ec928525ff076f524aff7fd43dbab42",
+      "out/bin/out_1_0.elf": "e69b3dc76d403131c9d1f1d0e0d855493baef0a73114b0c956d7fced1cadbc4c",
+      "out/bin/out_2_0.elf": "0af6505d27d3c7775b4d70dd162b2a847095b6693ca15a71928c8d31a27b67d3",
+      "out/bin/out_3_0.elf": "306c0eb2808dbf52dbcb60549aa71312fc5c3a3176b32c0533b37707904b0e01",
+      "out/bin/out_4_0.elf": "866d3e4aeb9f2db19878cec2c7730cbb8fdddbca21a71e5f868dc9ecb151ff8d",
+      "out/bin/out_5_0.elf": "fc0dceb14d1012b97dd5826b268bfe5d7d753e1d2d90c4cb1f4a0a1f509292be",
+      "out/bin/out_6_0.elf": "13a79e0d853524524bf4cb75edf063b659f26e5b7dbfbf380e391ce1ca147a73",
+      "out/bin/out_7_0.elf": "4cd95a70a8f3a06d741c667330d9b00be783529c5def2ef2e9c28232797db282",
+      "out/bin/out_8_0.elf": "58c18ef1ebe133d21e09be3e413eec6a79db35f9f43ae7bd8f24c9dc328ff341",
+      "out/bin/out_9_0.elf": "acc13b99936e152ead708fc7b5ea384a4dfa9f05cd2864263f1f59c4a1760a14"
+    },
+    "lowering": {
+      "disable_benchmarking": false,
+      "disable_asynchronous": false,
+      "disable_dsd": false,
+      "task_fusion": true,
+      "copy_elision": true,
+      "prune_memory": true,
+      "task_id_recycling": true,
+      "close_elision": true,
+      "disable_switching": false
+    },
+    "cslc": [
+      "cslc",
+      "--arch=wse3",
+      "layout.csl",
+      "--fabric-dims=11,6",
+      "--fabric-offsets=4,1",
+      "--memcpy",
+      "--channels=1",
+      "-o",
+      "out"
+    ],
+    "spada_source": "https://github.com/spcl/spada/archive/984975fe02c781e956cd493bc309ec959b6b9165.tar.gz",
+    "sdk": {
+      "cslc": "/nix/store/ms8jfgv5dwi91gh01c59s7mdw901ig8i-cerebras-sdk-2.10.1/bin/cslc",
+      "cs_python": "/nix/store/ms8jfgv5dwi91gh01c59s7mdw901ig8i-cerebras-sdk-2.10.1/bin/cs_python"
+    },
+    "loader_sha256": "77dc8563c16696f2e31e9eb47c51770d84e20178528dfea7af6ec27a3abc31c2"
+  },
+  "errors": [],
+  "artifacts": {
+    "config.json": "/home/adhi/cs521fa26_project/compiler/.work/compile-20261216T214251-0fe0ozal/build/device/runs/000-run/config.json",
+    "in_matA.npy": "/home/adhi/cs521fa26_project/compiler/.work/compile-20261216T214251-0fe0ozal/build/device/runs/000-run/in_matA.npy",
+    "in_matB.npy": "/home/adhi/cs521fa26_project/compiler/.work/compile-20261216T214251-0fe0ozal/build/device/runs/000-run/in_matB.npy",
+    "out_matC.npy": "/home/adhi/cs521fa26_project/compiler/.work/compile-20261216T214251-0fe0ozal/build/device/runs/000-run/out_matC.npy",
+    "progress.json": "/home/adhi/cs521fa26_project/compiler/.work/compile-20261216T214251-0fe0ozal/build/device/runs/000-run/progress.json",
+    "runner.json": "/home/adhi/cs521fa26_project/compiler/.work/compile-20261216T214251-0fe0ozal/build/device/runs/000-run/runner.json",
+    "runner.py": "/home/adhi/cs521fa26_project/compiler/.work/compile-20261216T214251-0fe0ozal/build/device/runs/000-run/runner.py",
+    "sim.log": "/home/adhi/cs521fa26_project/compiler/.work/compile-20261216T214251-0fe0ozal/build/device/runs/000-run/sim.log",
+    "sim_stats.json": "/home/adhi/cs521fa26_project/compiler/.work/compile-20261216T214251-0fe0ozal/build/device/runs/000-run/sim_stats.json",
+    "simconfig.json": "/home/adhi/cs521fa26_project/compiler/.work/compile-20261216T214251-0fe0ozal/build/device/runs/000-run/simconfig.json",
+    "simfab_traces": "/home/adhi/cs521fa26_project/compiler/.work/compile-20261216T214251-0fe0ozal/build/device/runs/000-run/simfab_traces",
+    "simulate.log": "/home/adhi/cs521fa26_project/compiler/.work/compile-20261216T214251-0fe0ozal/build/device/runs/000-run/simulate.log",
+    "result.json": "/home/adhi/cs521fa26_project/compiler/.work/compile-20261216T214251-0fe0ozal/build/device/runs/000-run/result.json"
+  },
+  "outputs_sha256": {
+    "matC": "8c4a7f8189ab49e4a0b08893af30c0b73a2ac61962132e88d94bfd33eb143fa0"
+  },
+  "output_sha256": "198c741e47d2915839832b8e38afe3c0609db63089f6eea606a36413e7be99db",
+  "pe_summary": {
+    "min": 468,
+    "max": 630,
+    "mean": 539.0,
+    "spread": 162,
+    "slowest": [
+      0,
+      0
+    ]
+  }
+}

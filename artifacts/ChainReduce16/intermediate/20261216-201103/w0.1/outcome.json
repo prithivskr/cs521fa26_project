@@ -1,0 +1,16 @@
+{
+ "ir_hash": "49a5efa80b5e486dfe7e0e2420e11cd97502b695fb3003621f761b1d0708d5e3",
+ "proved": false,
+ "validated": false,
+ "cycles": null,
+ "seconds": {
+  "proof": 4.919
+ },
+ "proof_sha256": "137d696e3965cb9a368fa0553fc7f6e358897b8d304257168ba7f83bae1118a5",
+ "status": "unproved",
+ "gate": "proof",
+ "error": "proof: Rocq did not close the refinement proof",
+ "feedback": {
+  "rocq": "File \"./Accepted.v\", line 21, characters 14-18:\nError: Tactic failure: not a valid ring equation."
+ }
+}

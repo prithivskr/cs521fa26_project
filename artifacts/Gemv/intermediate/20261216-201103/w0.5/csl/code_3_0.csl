@@ -1,0 +1,86 @@
+
+param memcpy_params;
+const sys_mod = @import_module("<memcpy/memcpy>", memcpy_params);
+
+// Colors
+const xe0_color_in: color = @get_color(1);
+const pe0_color_in: color = @get_color(1);
+const g1_color_out: color = @get_color(0);
+
+// Benchmarking counters
+const timestamp = @import_module("<time>");
+// Place block
+var matA: [32]f32;
+var vecX: [16]f32;
+var vecB: [32]f32;
+var vecY: [32]f32;
+var part: [8]f32;
+var a1: [8]f32;
+var __benchmark_start: [3]u16;
+var __benchmark_stop: [3]u16;
+var __matA_ptr: [*]f32 = &matA;
+var __vecX_ptr: [*]f32 = &vecX;
+var __vecB_ptr: [*]f32 = &vecB;
+var __vecY_ptr: [*]f32 = &vecY;
+var ____benchmark_start_ptr: [*]u16 = &__benchmark_start;
+var ____benchmark_stop_ptr: [*]u16 = &__benchmark_stop;
+
+// DSDs
+const xe0_in_dsd = @get_dsd(fabin_dsd, .{ .extent = 16, .fabric_color = xe0_color_in, .input_queue = @get_input_queue(2) });
+const vecX_dsd = @get_dsd(mem1d_dsd, .{ .tensor_access = |__index|{16} -> vecX[__index] });
+const pe0_in_dsd = @get_dsd(fabin_dsd, .{ .extent = 8, .fabric_color = pe0_color_in, .input_queue = @get_input_queue(2) });
+const part_dsd = @get_dsd(mem1d_dsd, .{ .tensor_access = |__index|{8} -> part[__index] });
+const g1_out_dsd = @get_dsd(fabout_dsd, .{ .extent = 8, .fabric_color = g1_color_out, .output_queue = @get_output_queue(2) });
+const a1_dsd = @get_dsd(mem1d_dsd, .{ .tensor_access = |__index|{8} -> a1[__index] });
+
+const ctrl = @import_module("<control>");
+const g1_switch_dsd = @get_dsd(fabout_dsd, .{ .extent = 1, .fabric_color = @get_color(0), .control = true, .output_queue = @get_output_queue(2) });
+
+const task_0_id = @get_local_task_id(8);
+const task_1_id = @get_local_task_id(9);
+const task_2_id = @get_local_task_id(10);
+const task_3_id = @get_local_task_id(11);
+task task_slot_0() void {
+    @fmovs(vecX_dsd, xe0_in_dsd, .{ .async = true, .ut_id = @get_ut_id(2), .activate = task_1_id });
+}
+task task_slot_1() void {
+    for (@range(i32, 0, 8, 1)) |i| {
+        part[i] = ((((matA[((4 * i) + 0)] * vecX[12]) + matA[((4 * i) + 1)] * vecX[13]) + matA[((4 * i) + 2)] * vecX[14]) + matA[((4 * i) + 3)] * vecX[15]);
+    }
+    @fadds(part_dsd, part_dsd, pe0_in_dsd, .{ .async = true, .ut_id = @get_ut_id(2), .activate = task_2_id });
+}
+task task_slot_2() void {
+    for (@range(i32, 0, 8, 1)) |i| {
+        a1[i] = part[(i - 0)];
+    }
+    @fmovs(g1_out_dsd, a1_dsd, .{ .async = true, .ut_id = @get_ut_id(3), .activate = task_3_id });
+}
+task task_slot_3() void {
+    @mov32(g1_switch_dsd, ctrl.encode_single_payload(ctrl.opcode.SWITCH_ADV, true, {}, 0));
+    timestamp.get_timestamp(&__benchmark_stop);
+    timestamp.disable_tsc();
+    sys_mod.unblock_cmd_stream();
+}
+
+fn gemv() void {
+    timestamp.enable_tsc();
+    timestamp.get_timestamp(&__benchmark_start);
+    @activate(task_0_id);
+}
+
+comptime {
+    @export_symbol(__matA_ptr, "matA");
+    @export_symbol(__vecX_ptr, "vecX");
+    @export_symbol(__vecB_ptr, "vecB");
+    @export_symbol(__vecY_ptr, "vecY");
+    @export_symbol(____benchmark_start_ptr, "__benchmark_start");
+    @export_symbol(____benchmark_stop_ptr, "__benchmark_stop");
+    @initialize_queue(@get_input_queue(2), .{ .color = xe0_color_in });
+    @initialize_queue(@get_output_queue(2), .{ .color = g1_color_out });
+    @bind_local_task(task_slot_0, task_0_id);
+    @bind_local_task(task_slot_1, task_1_id);
+    @bind_local_task(task_slot_2, task_2_id);
+    @bind_local_task(task_slot_3, task_3_id);
+
+    @export_symbol(gemv, "gemv");
+}

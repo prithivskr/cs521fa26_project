@@ -1,0 +1,36 @@
+{
+  "width": 5,
+  "height": 5,
+  "fields": [
+    {
+      "name": "vecX",
+      "length": 5,
+      "scalar": "f32",
+      "role": "input",
+      "zero_init": false
+    },
+    {
+      "name": "stencil_coeff",
+      "length": 7,
+      "scalar": "f32",
+      "role": "input",
+      "zero_init": false
+    },
+    {
+      "name": "vecY",
+      "length": 5,
+      "scalar": "f32",
+      "role": "output",
+      "zero_init": false
+    }
+  ],
+  "max_words": 12288,
+  "fabric_offsets": [
+    4,
+    1
+  ],
+  "fabric_dims": [
+    12,
+    7
+  ]
+}

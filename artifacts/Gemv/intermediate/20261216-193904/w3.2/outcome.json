@@ -1,0 +1,14 @@
+{
+ "ir_hash": "cead10c6380b4744b5cf1a1fe1f3f92c402e78e1a54b8e0396e705161b1baf5f",
+ "proved": true,
+ "validated": false,
+ "cycles": null,
+ "seconds": {
+  "proof": 47.508,
+  "build": 7.665
+ },
+ "proof_sha256": "59c7b583f87f25222083dd7a3ed9c59172a3e2e15fbdc07bf9f4f8e292a49cb8",
+ "status": "build_failed",
+ "gate": "build:compile",
+ "error": "compile: exit status 1\n13: error: semantic error in module imported here\n            @set_tile_code(pe_x, pe_y, \"code_0_3.csl\", .{ .memcpy_params = memcpy.get_params(pe_x), });\n            ^\ncode_1_2.csl:39:44: warning: 'fabric_color' property of DSDs is deprecated on 'wse3'\nconst e1_switch_dsd = @get_dsd(fabout_dsd, .{ .extent = 1, .fabric_color = @get_color(0), .control = true, .output_queue = @get_output_queue(3) });\n                                           ^\ncode_1_2.csl:39:44: note: on 'wse3', 'color' must be specified on the corresponding queue\ncode_1_1.csl:39:44: warning: 'fabric_color' property of DSDs is deprecated on 'wse3'\nconst s1_switch_dsd = @get_dsd(fabout_dsd, .{ .extent = 1, .fabric_color = @get_color(1), .control = true, .output_queue = @get_output_queue(2) });\n                                           ^\ncode_1_1.csl:39:44: note: on 'wse3', 'color' must be specified on the corresponding queue\ncode_1_2.csl:35:41: warning: 'fabric_color' property of DSDs is deprecated on 'wse3'\nconst e1_out_dsd = @get_dsd(fabout_dsd, .{ .extent = 8, .fabric_color = e1_color_out, .output_queue = @get_output_queue(3) });\n                                        ^\ncode_1_2.csl:35:41: note: on 'wse3', 'color' must be specified on the corresponding queue\ncode_1_1.csl:40:44: warning: 'fabric_color' property of DSDs is deprecated on 'wse3'\nconst e1_switch_dsd = @get_dsd(fabout_dsd, .{ .extent = 1, .fabric_color = @get_color(0), .control = true, .output_queue = @get_output_queue(3) "
+}

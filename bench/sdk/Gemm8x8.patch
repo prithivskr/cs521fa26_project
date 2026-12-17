@@ -1,0 +1,101 @@
+Only in b: __pycache__
+diff -r a/commands_wse3.sh b/commands_wse3.sh
+--- a/commands_wse3.sh	2026-12-16 21:24:43.885410892 -0600
++++ b/commands_wse3.sh	2026-12-16 21:24:43.917410774 -0600
+@@ -3,6 +3,6 @@
+ set -e
+ 
+ cslc --arch=wse3 ./layout.csl --fabric-dims=11,6 --fabric-offsets=4,1 \
+---params=P:4,Mt:14,Kt:14,Nt:14 \
++--params=P:4,Mt:2,Kt:2,Nt:2 \
+ --memcpy --channels=1 -o out
+ cs_python run.py --name out
+diff -r a/layout.csl b/layout.csl
+--- a/layout.csl	2026-12-16 21:24:43.881410906 -0600
++++ b/layout.csl	2026-12-16 21:24:43.913410789 -0600
+@@ -67,4 +67,6 @@
+   @export_name("B", [*]f32, true);
+   @export_name("C", [*]f32, true);
+   @export_name("main", fn()void);
++  @export_name("__benchmark_start", [*]u16, true);
++  @export_name("__benchmark_stop", [*]u16, true);
+ }
+diff -r a/pe.csl b/pe.csl
+--- a/pe.csl	2026-12-16 21:24:43.881410906 -0600
++++ b/pe.csl	2026-12-16 21:24:43.913410789 -0600
+@@ -56,6 +56,13 @@
+ // On WSE-3, memcpy uses input/output queues 0 and 1
+ const sys_mod = @import_module("<memcpy/memcpy>", memcpy_params);
+ 
++// Same timing hooks as the compiler's lowered kernels.
++const timestamp = @import_module("<time>");
++var __benchmark_start: [3]u16;
++var __benchmark_stop: [3]u16;
++var ptr_benchmark_start: [*]u16 = &__benchmark_start;
++var ptr_benchmark_stop: [*]u16 = &__benchmark_stop;
++
+ const P = @get_rectangle().width;
+ 
+ // This PE's home tile of A, B, C
+@@ -90,6 +97,8 @@
+ 
+   // The first time through we need to initialize our state
+   if (step == 0) {
++    timestamp.enable_tsc();
++    timestamp.get_timestamp(&__benchmark_start);
+     mpi_x.init();
+     mpi_y.init();
+     px = mpi_x.pe_id;
+@@ -133,6 +142,8 @@
+ }
+ 
+ task f_exit() void {
++  timestamp.get_timestamp(&__benchmark_stop);
++  timestamp.disable_tsc();
+   // the user must unblock cmd color for every PE
+   sys_mod.unblock_cmd_stream();
+ }
+@@ -148,4 +159,6 @@
+   @export_symbol(ptr_B, "B");
+   @export_symbol(ptr_C, "C");
+   @export_symbol(main);
++  @export_symbol(ptr_benchmark_start, "__benchmark_start");
++  @export_symbol(ptr_benchmark_stop, "__benchmark_stop");
+ }
+diff -r a/run.py b/run.py
+--- a/run.py	2026-12-16 21:24:43.885410892 -0600
++++ b/run.py	2026-12-16 21:24:43.917410774 -0600
+@@ -97,13 +97,13 @@
+ A2 = A1.transpose(0, 2, 3, 1)
+ A3 = A2.reshape(h, w, Mt*Kt)
+ runner.memcpy_h2d(sym_A, A3.ravel(), 0, 0, w, h, Mt*Kt, \
+-    streaming=False, data_type=memcpy_dtype, order=MemcpyOrder.ROW_MAJOR, nonblock=True)
++    streaming=False, data_type=memcpy_dtype, order=MemcpyOrder.ROW_MAJOR, nonblock=False)
+ 
+ B1 = B.reshape(h, Kt, w, Nt)
+ B2 = B1.transpose(0, 2, 3, 1)
+ B3 = B2.reshape(h, w, Kt*Nt)
+ runner.memcpy_h2d(sym_B, B3.ravel(), 0, 0, w, h, Kt*Nt, \
+-    streaming=False, data_type=memcpy_dtype, order=MemcpyOrder.ROW_MAJOR, nonblock=True)
++    streaming=False, data_type=memcpy_dtype, order=MemcpyOrder.ROW_MAJOR, nonblock=False)
+ 
+ runner.launch("main", nonblock=False)
+ 
+@@ -120,6 +120,17 @@
+ # C has the correct data type
+ C = C1.view(np.float32)
+ 
++# Same timestamp readback and decoding as compiler/agentic/runner.py.
++def stamps(name):
++  raw = np.zeros(h * w * 3, dtype=np.uint32)
++  runner.memcpy_d2h(raw, runner.get_id(name), 0, 0, w, h, 3,
++                    streaming=False, data_type=MemcpyDataType.MEMCPY_16BIT,
++                    order=MemcpyOrder.ROW_MAJOR, nonblock=False)
++  ws = (raw.reshape(h, w, 3) & np.uint32(0xFFFF)).astype(np.uint64)
++  return ws[:, :, 0] | (ws[:, :, 1] << np.uint64(16)) | (ws[:, :, 2] << np.uint64(32))
++pe_cycles = (stamps("__benchmark_stop") - stamps("__benchmark_start")) & np.uint64((1 << 48) - 1)
++print("KERNEL pe_cycles max", int(pe_cycles.max()), "min", int(pe_cycles.min()))
++
+ runner.stop()
+ 
+ # Check the result

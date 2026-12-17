@@ -1,0 +1,87 @@
+
+param memcpy_params;
+const sys_mod = @import_module("<memcpy/memcpy>", memcpy_params);
+
+// Colors
+const toE0_color_out: color = @get_color(0);
+const toW1_color_in: color = @get_color(1);
+const toS1_color_in: color = @get_color(2);
+const toN0_color_out: color = @get_color(3);
+
+// Benchmarking counters
+const timestamp = @import_module("<time>");
+// Place block
+var vecX: [5]f32;
+var stencil_coeff: [7]f32;
+var vecY: [5]f32;
+var be: [5]f32;
+var bn: [5]f32;
+var __benchmark_start: [3]u16;
+var __benchmark_stop: [3]u16;
+var __vecX_ptr: [*]f32 = &vecX;
+var __stencil_coeff_ptr: [*]f32 = &stencil_coeff;
+var __vecY_ptr: [*]f32 = &vecY;
+var ____benchmark_start_ptr: [*]u16 = &__benchmark_start;
+var ____benchmark_stop_ptr: [*]u16 = &__benchmark_stop;
+
+// DSDs
+const toE0_out_dsd = @get_dsd(fabout_dsd, .{ .extent = 5, .fabric_color = toE0_color_out, .output_queue = @get_output_queue(2) });
+const vecX_dsd = @get_dsd(mem1d_dsd, .{ .tensor_access = |__index|{5} -> vecX[__index] });
+const toS1_in_dsd = @get_dsd(fabin_dsd, .{ .extent = 5, .fabric_color = toS1_color_in, .input_queue = @get_input_queue(2) });
+const bn_dsd = @get_dsd(mem1d_dsd, .{ .tensor_access = |__index|{5} -> bn[__index] });
+const toN0_out_dsd = @get_dsd(fabout_dsd, .{ .extent = 5, .fabric_color = toN0_color_out, .output_queue = @get_output_queue(3) });
+const toW1_in_dsd = @get_dsd(fabin_dsd, .{ .extent = 5, .fabric_color = toW1_color_in, .input_queue = @get_input_queue(3) });
+const be_dsd = @get_dsd(mem1d_dsd, .{ .tensor_access = |__index|{5} -> be[__index] });
+
+const task_0_id = @get_local_task_id(8);
+const task_1_id = @get_local_task_id(9);
+const task_2_id = @get_local_task_id(10);
+const task_3_id = @get_local_task_id(11);
+const task_4_id = @get_local_task_id(12);
+task task_slot_0() void {
+    @fmovs(toE0_out_dsd, vecX_dsd, .{ .async = true, .ut_id = @get_ut_id(2), .activate = task_1_id });
+}
+task task_slot_1() void {
+    @fmovs(bn_dsd, toS1_in_dsd, .{ .async = true, .ut_id = @get_ut_id(3), .activate = task_2_id });
+}
+task task_slot_2() void {
+    @fmovs(toN0_out_dsd, vecX_dsd, .{ .async = true, .ut_id = @get_ut_id(2), .activate = task_3_id });
+}
+task task_slot_3() void {
+    @fmovs(be_dsd, toW1_in_dsd, .{ .async = true, .ut_id = @get_ut_id(3), .activate = task_4_id });
+}
+task task_slot_4() void {
+    vecY[0] = ((((stencil_coeff[6] * vecX[0]) + stencil_coeff[1] * be[0]) + stencil_coeff[3] * bn[0]) + stencil_coeff[5] * vecX[1]);
+    vecY[1] = (((((stencil_coeff[6] * vecX[1]) + stencil_coeff[1] * be[1]) + stencil_coeff[3] * bn[1]) + stencil_coeff[4] * vecX[0]) + stencil_coeff[5] * vecX[2]);
+    vecY[2] = (((((stencil_coeff[6] * vecX[2]) + stencil_coeff[1] * be[2]) + stencil_coeff[3] * bn[2]) + stencil_coeff[4] * vecX[1]) + stencil_coeff[5] * vecX[3]);
+    vecY[3] = (((((stencil_coeff[6] * vecX[3]) + stencil_coeff[1] * be[3]) + stencil_coeff[3] * bn[3]) + stencil_coeff[4] * vecX[2]) + stencil_coeff[5] * vecX[4]);
+    vecY[4] = ((((stencil_coeff[6] * vecX[4]) + stencil_coeff[1] * be[4]) + stencil_coeff[3] * bn[4]) + stencil_coeff[4] * vecX[3]);
+    timestamp.get_timestamp(&__benchmark_stop);
+    timestamp.disable_tsc();
+    sys_mod.unblock_cmd_stream();
+}
+
+fn stencil() void {
+    timestamp.enable_tsc();
+    timestamp.get_timestamp(&__benchmark_start);
+    @activate(task_0_id);
+}
+
+comptime {
+    @export_symbol(__vecX_ptr, "vecX");
+    @export_symbol(__stencil_coeff_ptr, "stencil_coeff");
+    @export_symbol(__vecY_ptr, "vecY");
+    @export_symbol(____benchmark_start_ptr, "__benchmark_start");
+    @export_symbol(____benchmark_stop_ptr, "__benchmark_stop");
+    @initialize_queue(@get_input_queue(2), .{ .color = toS1_color_in });
+    @initialize_queue(@get_input_queue(3), .{ .color = toW1_color_in });
+    @initialize_queue(@get_output_queue(2), .{ .color = toE0_color_out });
+    @initialize_queue(@get_output_queue(3), .{ .color = toN0_color_out });
+    @bind_local_task(task_slot_0, task_0_id);
+    @bind_local_task(task_slot_1, task_1_id);
+    @bind_local_task(task_slot_2, task_2_id);
+    @bind_local_task(task_slot_3, task_3_id);
+    @bind_local_task(task_slot_4, task_4_id);
+
+    @export_symbol(stencil, "stencil");
+}

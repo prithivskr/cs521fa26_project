@@ -1,0 +1,16 @@
+{
+ "ir_hash": "97e0952076380ccc0f75893957357d8e5f9bbc40956e39788c30c5f8c22b4032",
+ "proved": false,
+ "validated": false,
+ "cycles": null,
+ "seconds": {
+  "proof": 14.061
+ },
+ "proof_sha256": "67db618de3204f13e5ba84968eea90585bf520f3328fe5c53e9b9eae0764060e",
+ "status": "unproved",
+ "gate": "proof",
+ "error": "proof: Rocq did not close the refinement proof",
+ "feedback": {
+  "rocq": "u (1%Z, 3%Z) \"matA\" 25%nat * u (0%Z, 0%Z) \"vecX\" 5%nat +\n     u (1%Z, 3%Z) \"matA\" 26%nat * u (0%Z, 0%Z) \"vecX\" 6%nat +\n     u (1%Z, 3%Z) \"matA\" 27%nat * u (0%Z, 0%Z) \"vecX\" 7%nat +\n     (u (0%Z, 3%Z) \"matA\" 24%nat * u (0%Z, 0%Z) \"vecX\" 0%nat +\n      u (0%Z, 3%Z) \"matA\" 25%nat * u (0%Z, 0%Z) \"vecX\" 1%nat +\n      u (0%Z, 3%Z) \"matA\" 26%nat * u (0%Z, 0%Z) \"vecX\" 2%nat +\n      u (0%Z, 3%Z) \"matA\" 27%nat * u (0%Z, 0%Z) \"vecX\" 3%nat)))))%R =\n (u (0%Z, 0%Z) \"vecB\" 30%nat +\n  fold_right Rplus 0\n    (Spec.tab 16\n       (fun j : nat =>\n        u\n          (Z.of_nat (fst (Nat.divmod j 3 0 3)),\n           Z.of_nat (fst (Nat.divmod 30 7 0 7)))\n          \"matA\"\n          (7 - snd (Nat.divmod 30 7 0 7) +\n           (7 - snd (Nat.divmod 30 7 0 7) +\n            (7 - snd (Nat.divmod 30 7 0 7) +\n             (7 - snd (Nat.divmod 30 7 0 7) + 0))) +\n           (3 - snd (Nat.divmod j 3 0 3)))%nat *\n        u (0%Z, 0%Z) \"vecX\" j)))%R\ngoal 32 is:\n (u (0%Z, 0%Z) \"vecB\" 31%nat +\n  (u (3%Z, 3%Z) \"matA\" 28%nat * u (0%Z, 0%Z) \"vecX\" 12%nat +\n   u (3%Z, 3%Z) \"matA\" 29%nat * u (0%Z, 0%Z) \"vecX\" 13%nat +\n   u (3%Z, 3%Z) \"matA\" 30%nat * u (0%Z, 0%Z) \"vecX\" 14%nat +\n   u (3%Z, 3%Z) \"matA\" 31%nat * u (0%Z, 0%Z) \"vecX\" 15%nat +\n   (u (2%Z, 3%Z) \"matA\" 28%nat * u (0%Z, 0%Z) \"vecX\" 8%nat +\n    u (2%Z, 3%Z) \"matA\" 29%nat * u (0%Z, 0%Z) \"vecX\" 9%nat +\n    u (2%Z, 3%Z) \"matA\" 30%nat * u (0%Z, 0%Z) \"vecX\" 10%nat +\n    u (2%Z, 3%Z) \"matA\" 31%nat * u (0%Z, 0%Z) \"vecX\" 11%nat +\n    (u (1%Z, 3%Z) \"matA\" 28%nat * u (0%Z, 0%Z) \"vecX\" 4%nat +\n     u (1%Z, 3%Z) \"matA\" 29%nat * u (0%Z, 0%Z) \"vecX\" 5%nat +\n     u (1%Z, 3%Z) \"matA\" 30%nat * u (0%Z, 0%Z) \"vecX\" 6%nat +\n     u (1%Z, 3%Z) \"matA\" 31%nat * u (0%Z, 0%Z) \"vecX\" 7%nat +\n     (u (0%Z, 3%Z) \"matA\" 28%nat * u (0%Z, 0%Z) \"vecX\" 0%nat +\n      u (0%Z, 3%Z) \"matA\" 29%nat * u (0%Z, 0%Z) \"vecX\" 1%nat +\n      u (0%Z, 3%Z) \"matA\" 30%nat * u (0%Z, 0%Z) \"vecX\" 2%nat +\n      u (0%Z, 3%Z) \"matA\" 31%nat * u (0%Z, 0%Z) \"vecX\" 3%nat)))))%R =\n (u (0%Z, 0%Z) \"vecB\" 31%nat +\n  fold_right Rplus 0\n    (Spec.tab 16\n       (fun j : nat =>\n        u\n          (Z.of_nat (fst (Nat.divmod j 3 0 3)),\n           Z.of_nat (fst (Nat.divmod 31 7 0 7)))\n          \"matA\"\n          (7 - snd (Nat.divmod 31 7 0 7) +\n           (7 - snd (Nat.divmod 31 7 0 7) +\n            (7 - snd (Nat.divmod 31 7 0 7) +\n             (7 - snd (Nat.divmod 31 7 0 7) + 0))) +\n           (3 - snd (Nat.divmod j 3 0 3)))%nat *\n        u (0%Z, 0%Z) \"vecX\" j)))%R\nFile \"./Accepted.v\", line 20, characters 0-4:\nError:  (in proof accepted): Attempt to save an incomplete proof\n(there are remaining open goals)."
+ }
+}

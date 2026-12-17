@@ -1,0 +1,16 @@
+{
+ "ir_hash": "9a5dae0171760ce211a8ab1c1b53efd3248cab743872d8c31b3c39d9053059b3",
+ "proved": false,
+ "validated": false,
+ "cycles": null,
+ "seconds": {
+  "proof": 17.059
+ },
+ "proof_sha256": "24cae16eb562b97249c9662b7b864fde19cc0aecd342d235b16339f0a1fbeba1",
+ "status": "unproved",
+ "gate": "proof",
+ "error": "proof: Rocq did not close the refinement proof",
+ "feedback": {
+  "rocq": "File \"./Accepted.v\", line 19, characters 14-18:\nError: The reference Show was not found in the current environment."
+ }
+}

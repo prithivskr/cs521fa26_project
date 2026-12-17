@@ -95,7 +95,7 @@ ChainReduceVariant.vo: ChainReduceVariant.v ChainReduce.vo
 	$(ROCQ) compile $(FLAGS) $<
 ReduceSpec.vo: ReduceSpec.v
 	$(ROCQ) compile $(FLAGS) $<
-SpadaDataflow.vo: SpadaDataflow.v SpadaIR.vo ReduceSpec.vo
+SpadaDataflow.vo: SpadaDataflow.v SpadaSemantics.vo ReduceSpec.vo
 	$(ROCQ) compile $(FLAGS) $<
 ChainReduceProof.vo: ChainReduceProof.v SpadaDataflow.vo ChainReduceVariant.vo
 	$(ROCQ) compile $(FLAGS) $<

@@ -1,5 +1,5 @@
 From Stdlib Require Import ZArith List String Bool Lia.
-From SpatialCSL Require Import SpadaIR ReduceSpec.
+From SpatialCSL Require Import SpadaIR SpadaSemantics ReduceSpec.
 Import ListNotations Spada.
 Open Scope list_scope.
 
@@ -21,6 +21,8 @@ Open Scope list_scope.
     - [run] executes whole PEs one at a time in a given order, with unbounded
       streams; a receive that finds too little data fails. [run_phased] is
       the same at task granularity: each entry runs a PE's next phase.
+      [run_statements] can switch PEs between statements of the same phase.
+      [Bounded] also allows switching PEs during an array transfer.
     - Scalar fields are one-element lists in memory: [EVar f] reads field [f]
       when no local is named [f], and [Assign (EVar f) e] writes it.
 
@@ -57,12 +59,18 @@ Class data_ops (V : Type) := DataOps {
   data_binary : binary -> V -> V -> V;
   data_literal : scalar -> literal -> V;
   (** [data_fma a b c] is [FusedMultiplyAdd a b c], i.e. [a + b * c] rounded once. *)
-  data_fma : V -> V -> V -> V
+  data_fma : V -> V -> V -> V;
+  data_neg : V -> V
 }.
 #[export] Instance data_plus {V} `{data_ops V} : ReduceSpec.Plus V := data_binary Spada.Plus.
 
+Definition computes_where (matches : subgrid -> bool) (bs : list block) :=
+  flat_map (fun b => match b with
+    | Compute cs g body => if matches g then [(cs, body)] else []
+    | _ => [] end) bs.
+
 Section Semantics.
-Context {V : Type} `{data_ops V}.
+Context {V : Type}.
 
 (** ** Values and expressions *)
 Inductive val := VZ (z : Z) | VD (x : V).
@@ -86,45 +94,69 @@ Definition zbinary (op : binary) (u w : Z) : option Z :=
   | _ => None
   end%Z.
 
-(** Variables are locals (coordinates, loop indices, received elements) or,
-    when no local has that name, scalar fields (stored as one-element lists);
-    arrays are read through [Slice]. *)
-Fixpoint eval (m : memory) (e : env) (x : expression) : option val :=
+(** Variables are locals (coordinates, loop indices, received elements) or
+    scalar fields. The field reader receives [None] for a scalar field and
+    [Some i] for an array element. *)
+Section Expression.
+Variable read_field : identifier -> option nat -> option V.
+Variable bin : binary -> V -> V -> option V.
+Variable lit : scalar -> literal -> option V.
+Variable fma : V -> V -> V -> V.
+Variable neg : V -> V.
+
+Fixpoint eval_with (e : env) (x : expression) : option val :=
   match x with
   | EVar i => match e i with
               | Some v => Some v
-              | None => match m i with [v] => Some (VD v) | _ => None end
+              | None => option_map VD (read_field i None)
               end
   | Constant t l =>
-      if is_float t then Some (VD (data_literal t l)) else
+      if is_float t then option_map VD (lit t l) else
       match l with
       | Integer z => Some (VZ z) | BooleanValue b => Some (VZ (zbool b)) | FloatBits _ => None
       end
   | EParam _ (Some z) => Some (VZ z)
-  | Unary Negative a => match eval m e a with Some (VZ z) => Some (VZ (- z)) | _ => None end
+  | Unary Negative a =>
+      match eval_with e a with
+      | Some (VZ z) => Some (VZ (- z))
+      | Some (VD v) => Some (VD (neg v))
+      | None => None
+      end
   | Binary a op b =>
-      match eval m e a, eval m e b with
+      match eval_with e a, eval_with e b with
       | Some (VZ u), Some (VZ w) => option_map VZ (zbinary op u w)
-      | Some (VD u), Some (VD w) => Some (VD (data_binary op u w))
+      | Some (VD u), Some (VD w) => option_map VD (bin op u w)
       | _, _ => None
       end
   | Select a c b =>
-      match eval m e c with
-      | Some (VZ z) => if (z =? 0)%Z then eval m e b else eval m e a
+      match eval_with e c with
+      | Some (VZ z) => if (z =? 0)%Z then eval_with e b else eval_with e a
       | _ => None
       end
   | FusedMultiplyAdd a b c =>
-      match eval m e a, eval m e b, eval m e c with
-      | Some (VD u), Some (VD v), Some (VD w) => Some (VD (data_fma u v w))
+      match eval_with e a, eval_with e b, eval_with e c with
+      | Some (VD u), Some (VD v), Some (VD w) => Some (VD (fma u v w))
       | _, _, _ => None
       end
   | Slice a [i] =>
-      match eval m e i with
-      | Some (VZ k) => if (0 <=? k)%Z then option_map VD (nth_error (m a) (Z.to_nat k)) else None
+      match eval_with e i with
+      | Some (VZ k) => if (0 <=? k)%Z then option_map VD (read_field a (Some (Z.to_nat k))) else None
       | _ => None
       end
   | _ => None
   end.
+End Expression.
+
+Context `{data_ops V}.
+
+Definition eval (m : memory) (e : env) (x : expression) : option val :=
+  eval_with (fun a i =>
+    match i with
+    | Some k => nth_error (m a) k
+    | None => match m a with [v] => Some v | _ => None end
+    end)
+    (fun op u w => Some (data_binary op u w))
+    (fun ty l => Some (data_literal ty l)) data_fma data_neg e x.
 Definition eval_z m e x := match eval m e x with Some (VZ z) => Some z | _ => None end.
 Fixpoint eval_zs m e (xs : list expression) : option (list Z) :=
   match xs with
@@ -182,9 +214,7 @@ Definition coord_env (cs : list typed_id) (p : pe) : env :=
 Definition streams_of (bs : list block) : list stream_decl :=
   flat_map (fun b => match b with Dataflow _ _ ss => ss | _ => [] end) bs.
 Definition computes_at (bs : list block) (p : pe) :=
-  flat_map (fun b => match b with
-    | Compute cs g body => if in_grid g p then [(cs, body)] else []
-    | _ => [] end) bs.
+  computes_where (fun g => in_grid g p) bs.
 Definition flat_block (b : block) :=
   match b with Place _ _ _ | Dataflow _ _ _ | Compute _ _ _ => true | _ => false end.
 
@@ -402,6 +432,40 @@ Fixpoint run_phased (k : kernel) (order : list pe) (ms : pe -> memory) (pc : pe 
                  | Some (ms', pc', sto') => run_phased k rest ms' pc' sto'
                  | None => None
                  end
+  end.
+
+(** Each PE's statement counter spans all of its tasks. Carry the originating
+    task with each statement so that its environment and phase-scoped channels
+    are preserved when the PE is resumed. Loop bodies and [Async] blocks
+    execute as part of their enclosing statement. *)
+Definition statement_program (k : kernel) (p : pe) : option (list (task * statement)) :=
+  option_map (flat_map (fun t => map (fun s => (t, s)) (t_body t))) (pe_program k p).
+
+Definition run_statement (k : kernel) (p : pe) (ms : pe -> memory) (pc : pe -> nat)
+  (sto : chan -> list V) : option ((pe -> memory) * (pe -> nat) * (chan -> list V)) :=
+  match statement_program k p with
+  | None => None
+  | Some code =>
+      match nth_error code (pc p) with
+      | None => None
+      | Some (t, s) =>
+          option_map (fun st => (fun q => if pe_dec p q then mem st else ms q,
+                                 fun q => if pe_dec p q then S (pc p) else pc q, store st))
+            (exec t (t_env t) s (St (ms p) sto))
+      end
+  end.
+
+(** As in [run_phased], a blocked or exhausted PE makes the chosen schedule
+    fail. A finite schedule may leave work remaining. *)
+Fixpoint run_statements (k : kernel) (order : list pe) (ms : pe -> memory)
+  (pc : pe -> nat) (sto : chan -> list V) :=
+  match order with
+  | [] => Some (ms, pc, sto)
+  | p :: rest =>
+      match run_statement k p ms pc sto with
+      | Some (ms', pc', sto') => run_statements k rest ms' pc' sto'
+      | None => None
+      end
   end.
 End Semantics.
 
@@ -650,3 +714,782 @@ Arguments set_mem : simpl never.
 Arguments set_store : simpl never.
 #[export] Hint Rewrite @mem_set_mem_same @store_set_mem @mem_set_store
   @store_set_store_same : df.
+
+(** * Bounded FIFO execution
+
+    This runner schedules a straight-line subset of the IR with literal grids,
+    one-dimensional fields and relative streams. A PE may pause between
+    statements or between elements of an array transfer. The FIFO capacity
+    and declared extent constrain sends, and an empty FIFO blocks receives.
+    Assignments use the shared [eval_with] evaluator. Phase order is local to
+    each PE, and each channel belongs to a single phase.
+
+    The grid and declaration checks below resolve fixed routing and array
+    extents before any PE runs. Completion requires all operations to have
+    run and all FIFOs to be empty. *)
+Module Bounded.
+Import SpatialSemantics.
+Open Scope nat_scope.
+
+Section Machine.
+Context {V : Type}.
+Variables vadd vsub vmul : V -> V -> V.
+Variable vfma : V -> V -> V -> V.
+Variable vneg : V -> V.
+
+Definition store := identifier -> nat -> V.
+Definition fabric := nat -> nat -> store.
+
+Definition nat_literal (e : expression) : option nat :=
+  match e with
+  | Constant I32 (Integer z) => if Z.leb 0 z then Some (Z.to_nat z) else None
+  | _ => None
+  end.
+
+Definition address (e : expression) : option (identifier * nat) :=
+  match e with
+  | Slice id [i] => option_map (fun n => (id, n)) (nat_literal i)
+  | _ => None
+  end.
+
+Definition eval_expr (m : store) (e : expression) : option V :=
+  let read a i := option_map (m a) i in
+  let bin op u w :=
+    match op with
+    | Plus => Some (vadd u w)
+    | Minus => Some (vsub u w)
+    | Times => Some (vmul u w)
+    | _ => None
+    end in
+  match eval_with read bin (fun _ _ => None) vfma vneg empty e with
+  | Some (VD v) => Some v
+  | _ => None
+  end.
+
+Definition write (m : store) (p : identifier * nat) (v : V) : store :=
+  fun id n => if (Nat.eqb n (snd p) && id_eqb id (fst p))%bool then v else m id n.
+
+(** --- Machine ------------------------------------------------------------ *)
+
+(** A channel is one edge of one declared stream: (phase, position of the
+    stream among the phase's declarations, sending PE, receiving PE). PEs are
+    numbered by their position in the Place grid. *)
+Definition chan := (nat * nat * nat * nat)%type.
+Definition chan_src (c : chan) : nat := snd (fst c).
+Definition chan_dst (c : chan) : nat := snd c.
+
+Definition chan_eqb (a b : chan) : bool :=
+  let '(a1, a2, a3, a4) := a in
+  let '(b1, b2, b3, b4) := b in
+  (Nat.eqb a1 b1 && Nat.eqb a2 b2 && Nat.eqb a3 b3 && Nat.eqb a4 b4)%bool.
+
+Inductive op :=
+  | OAssign (dst : identifier * nat) (src : expression)
+  | OPut (c : chan) (src : identifier * nat)
+  | OTake (c : chan) (dst : identifier * nat).
+
+Definition op_chan (o : op) : option chan :=
+  match o with
+  | OAssign _ _ => None
+  | OPut c _ | OTake c _ => Some c
+  end.
+
+(** Channel state: declared extent (None if unbounded), elements sent, queue. *)
+Definition link := (option nat * nat * list V)%type.
+Definition links := list (chan * link).
+Definition pe_state := (list op * store)%type.
+Definition machine := (list pe_state * links)%type.
+
+Fixpoint lookup (c : chan) (ls : links) : option link :=
+  match ls with
+  | [] => None
+  | e :: rest => if chan_eqb c (fst e) then Some (snd e) else lookup c rest
+  end.
+
+Fixpoint update (c : chan) (l : link) (ls : links) : links :=
+  match ls with
+  | [] => []
+  | e :: rest => (if chan_eqb c (fst e) then (fst e, l) else e) :: update c l rest
+  end.
+
+Fixpoint replace (i : nat) (x : pe_state) (pes : list pe_state) : list pe_state :=
+  match pes, i with
+  | [], _ => []
+  | _ :: rest, 0 => x :: rest
+  | y :: rest, S i' => y :: replace i' x rest
+  end.
+
+Definition below (extent : option nat) (sent : nat) : bool :=
+  match extent with None => true | Some b => Nat.ltb sent b end.
+
+Definition fire_local (o : op) (m : store) : option store :=
+  match o with
+  | OAssign a e => option_map (write m a) (eval_expr m e)
+  | _ => None
+  end.
+
+(** Only a channel's sender may put and only its receiver may take, so every
+    channel has one writer and one reader. *)
+Definition fire_link (cap : chan -> nat) (i : nat) (o : op) (m : store) (l : link)
+    : option (store * link) :=
+  let '(ext, sent, q) := l in
+  match o with
+  | OPut c a =>
+      if (Nat.eqb (chan_src c) i && below ext sent && Nat.ltb (List.length q) (cap c))%bool
+      then Some (m, (ext, S sent, q ++ [m (fst a) (snd a)]))
+      else None
+  | OTake c a =>
+      match q with
+      | v :: q' => if Nat.eqb (chan_dst c) i then Some (write m a v, (ext, sent, q')) else None
+      | [] => None
+      end
+  | OAssign _ _ => None
+  end.
+
+Definition fire (cap : chan -> nat) (i : nat) (o : op) (m : store) (ls : links)
+    : option (store * links) :=
+  match op_chan o with
+  | None => option_map (fun m' => (m', ls)) (fire_local o m)
+  | Some c =>
+      match lookup c ls with
+      | Some l => option_map (fun r => (fst r, update c (snd r) ls)) (fire_link cap i o m l)
+      | None => None
+      end
+  end.
+
+(** One step of PE [i], if its next operation is enabled. *)
+Definition mstep (cap : chan -> nat) (s : machine) (i : nat) : option machine :=
+  match nth_error (fst s) i with
+  | Some (o :: rest, m) =>
+      option_map (fun r => (replace i (rest, fst r) (fst s), snd r)) (fire cap i o m (snd s))
+  | _ => None
+  end.
+
+Inductive nsteps (cap : chan -> nat) : nat -> machine -> machine -> Prop :=
+  | nsteps_refl : forall s, nsteps cap 0 s s
+  | nsteps_step : forall n s i s' t,
+      mstep cap s i = Some s' -> nsteps cap n s' t -> nsteps cap (S n) s t.
+
+Definition terminal (cap : chan -> nat) (s : machine) : Prop := forall i, mstep cap s i = None.
+
+(** --- All schedules agree ------------------------------------------------ *)
+
+(** Steps of different PEs commute: each PE owns its memory, and a channel
+    shared by two PEs is put to by one and taken from by the other. *)
+Lemma chan_eqb_refl : forall c, chan_eqb c c = true.
+Proof. intros [[[a b] c] d]; cbn; rewrite !Nat.eqb_refl; reflexivity. Qed.
+
+Lemma chan_eqb_true : forall a b, chan_eqb a b = true -> a = b.
+Proof.
+  intros [[[a1 a2] a3] a4] [[[b1 b2] b3] b4] H; cbn in H.
+  apply andb_prop in H as [H H4]; apply andb_prop in H as [H H3];
+    apply andb_prop in H as [H1 H2].
+  apply Nat.eqb_eq in H1, H2, H3, H4; subst; reflexivity.
+Qed.
+
+Lemma chan_eqb_false : forall a b, a <> b -> chan_eqb a b = false.
+Proof.
+  intros a b H; destruct (chan_eqb a b) eqn:E; [|reflexivity].
+  apply chan_eqb_true in E; contradiction.
+Qed.
+
+Lemma lookup_update_same : forall ls c l l',
+  lookup c ls = Some l' -> lookup c (update c l ls) = Some l.
+Proof.
+  induction ls as [|[c' x] rest IH]; intros c l l' H; [discriminate|].
+  cbn [lookup update fst snd] in *.
+  destruct (chan_eqb c c') eqn:E; cbn [lookup fst snd]; rewrite E;
+    [reflexivity | exact (IH c l l' H)].
+Qed.
+
+Lemma lookup_update_other : forall ls c d l,
+  c <> d -> lookup d (update c l ls) = lookup d ls.
+Proof.
+  induction ls as [|[c' x] rest IH]; intros c d l H; [reflexivity|].
+  cbn [lookup update fst snd].
+  destruct (chan_eqb c c') eqn:E; cbn [fst snd].
+  - apply chan_eqb_true in E; subst c'.
+    rewrite (chan_eqb_false d c) by (intro; subst; contradiction).
+    apply IH; exact H.
+  - destruct (chan_eqb d c'); [reflexivity | apply IH; exact H].
+Qed.
+
+Lemma update_update : forall ls c l l', update c l (update c l' ls) = update c l ls.
+Proof.
+  induction ls as [|[c' x] rest IH]; intros c l l'; [reflexivity|].
+  cbn [update fst]; rewrite IH.
+  destruct (chan_eqb c c') eqn:E; cbn [fst]; rewrite ?E; reflexivity.
+Qed.
+
+Lemma update_comm : forall ls c d l l', c <> d ->
+  update c l (update d l' ls) = update d l' (update c l ls).
+Proof.
+  induction ls as [|[c' x] rest IH]; intros c d l l' H; [reflexivity|].
+  cbn [update fst]; rewrite IH by exact H; f_equal.
+  destruct (chan_eqb d c') eqn:Ed, (chan_eqb c c') eqn:Ec; cbn [fst]; rewrite ?Ed, ?Ec;
+    try reflexivity.
+  apply chan_eqb_true in Ed; apply chan_eqb_true in Ec; subst; contradiction.
+Qed.
+
+Lemma nth_replace_other : forall pes i j x,
+  i <> j -> nth_error (replace i x pes) j = nth_error pes j.
+Proof.
+  induction pes as [|y pes IH]; intros [|i] [|j] x H; cbn; try reflexivity.
+  - contradiction.
+  - apply IH; intro E; apply H; rewrite E; reflexivity.
+Qed.
+
+Lemma replace_comm : forall pes i j x y, i <> j ->
+  replace i x (replace j y pes) = replace j y (replace i x pes).
+Proof.
+  induction pes as [|z pes IH]; intros [|i] [|j] x y H; cbn; try reflexivity.
+  - contradiction.
+  - f_equal; apply IH; intro E; apply H; rewrite E; reflexivity.
+Qed.
+
+Lemma fire_link_comm : forall cap p q op_p op_q c m_p m_q l m_p' l_p m_q' l_q,
+  p <> q -> op_chan op_p = Some c -> op_chan op_q = Some c ->
+  fire_link cap p op_p m_p l = Some (m_p', l_p) ->
+  fire_link cap q op_q m_q l = Some (m_q', l_q) ->
+  exists l', fire_link cap q op_q m_q l_p = Some (m_q', l') /\
+             fire_link cap p op_p m_p l_q = Some (m_p', l').
+Proof.
+  intros cap p q op_p op_q c m_p m_q [[ext sent] qu] m_p' l_p m_q' l_q Hpq Cp Cq Fp Fq.
+  destruct op_p as [a e|c1 a|c1 a]; destruct op_q as [b e'|c2 b|c2 b];
+    cbn [op_chan] in Cp, Cq; try discriminate;
+    injection Cp as Cp; injection Cq as Cq; subst c1 c2; cbn [fire_link] in Fp, Fq.
+  - (* two puts: both PEs would be the sender *)
+    destruct (Nat.eqb (chan_src c) p) eqn:E1; [|discriminate].
+    destruct (Nat.eqb (chan_src c) q) eqn:E2; [|discriminate].
+    apply Nat.eqb_eq in E1, E2; congruence.
+  - (* p puts, q takes *)
+    destruct (Nat.eqb (chan_src c) p && below ext sent && Nat.ltb (List.length qu) (cap c))%bool
+      eqn:Hp; [|discriminate].
+    injection Fp as <- <-.
+    destruct qu as [|v qu']; [discriminate|].
+    destruct (Nat.eqb (chan_dst c) q) eqn:Hq; [|discriminate].
+    injection Fq as <- <-.
+    apply andb_prop in Hp as [Hp Hcap]; apply andb_prop in Hp as [Hsrc Hext].
+    apply Nat.ltb_lt in Hcap; cbn [List.length] in Hcap.
+    exists (ext, S sent, qu' ++ [m_p (fst a) (snd a)]); split.
+    + cbn [fire_link app]; rewrite Hq; reflexivity.
+    + cbn [fire_link]; rewrite Hsrc, Hext.
+      replace (Nat.ltb (List.length qu') (cap c)) with true by (symmetry; apply Nat.ltb_lt; lia).
+      reflexivity.
+  - (* p takes, q puts *)
+    destruct (Nat.eqb (chan_src c) q && below ext sent && Nat.ltb (List.length qu) (cap c))%bool
+      eqn:Hq; [|discriminate].
+    injection Fq as <- <-.
+    destruct qu as [|v qu']; [discriminate|].
+    destruct (Nat.eqb (chan_dst c) p) eqn:Hp; [|discriminate].
+    injection Fp as <- <-.
+    apply andb_prop in Hq as [Hq Hcap]; apply andb_prop in Hq as [Hsrc Hext].
+    apply Nat.ltb_lt in Hcap; cbn [List.length] in Hcap.
+    exists (ext, S sent, qu' ++ [m_q (fst b) (snd b)]); split.
+    + cbn [fire_link]; rewrite Hsrc, Hext.
+      replace (Nat.ltb (List.length qu') (cap c)) with true by (symmetry; apply Nat.ltb_lt; lia).
+      reflexivity.
+    + cbn [fire_link app]; rewrite Hp; reflexivity.
+  - (* two takes: both PEs would be the receiver *)
+    destruct qu as [|v qu']; [discriminate|].
+    destruct (Nat.eqb (chan_dst c) p) eqn:E1; [|discriminate].
+    destruct (Nat.eqb (chan_dst c) q) eqn:E2; [|discriminate].
+    apply Nat.eqb_eq in E1, E2; congruence.
+Qed.
+
+Lemma fire_comm : forall cap p q o_p o_q m_p m_q ls m_p' ls_p m_q' ls_q,
+  p <> q ->
+  fire cap p o_p m_p ls = Some (m_p', ls_p) ->
+  fire cap q o_q m_q ls = Some (m_q', ls_q) ->
+  exists ls', fire cap q o_q m_q ls_p = Some (m_q', ls') /\
+              fire cap p o_p m_p ls_q = Some (m_p', ls').
+Proof.
+  intros cap p q o_p o_q m_p m_q ls m_p' ls_p m_q' ls_q Hpq Fp Fq.
+  unfold fire in *.
+  destruct (op_chan o_p) as [c|] eqn:Cp; destruct (op_chan o_q) as [d|] eqn:Cq.
+  - destruct (lookup c ls) as [lc|] eqn:Lc; [|discriminate].
+    destruct (fire_link cap p o_p m_p lc) as [[mp lp]|] eqn:FLp; [|discriminate].
+    cbn [option_map fst snd] in Fp; injection Fp as <- <-.
+    destruct (lookup d ls) as [ld|] eqn:Ld; [|discriminate].
+    destruct (fire_link cap q o_q m_q ld) as [[mq lq]|] eqn:FLq; [|discriminate].
+    cbn [option_map fst snd] in Fq; injection Fq as <- <-.
+    destruct (chan_eqb c d) eqn:Ecd.
+    + apply chan_eqb_true in Ecd; subst d.
+      rewrite Lc in Ld; injection Ld as <-.
+      destruct (fire_link_comm cap p q o_p o_q c m_p m_q lc mp lp mq lq Hpq Cp Cq FLp FLq)
+        as [l' [H1 H2]].
+      exists (update c l' ls); split.
+      * rewrite (lookup_update_same ls c lp lc Lc), H1; cbn [option_map fst snd].
+        rewrite update_update; reflexivity.
+      * rewrite (lookup_update_same ls c lq lc Lc), H2; cbn [option_map fst snd].
+        rewrite update_update; reflexivity.
+    + assert (Hcd : c <> d) by (intro E; subst; rewrite chan_eqb_refl in Ecd; discriminate).
+      exists (update d lq (update c lp ls)); split.
+      * rewrite (lookup_update_other ls c d lp Hcd), Ld, FLq; reflexivity.
+      * rewrite (lookup_update_other ls d c lq (not_eq_sym Hcd)), Lc, FLp.
+        cbn [option_map fst snd]; rewrite update_comm by exact Hcd; reflexivity.
+  - destruct (lookup c ls) as [lc|] eqn:Lc; [|discriminate].
+    destruct (fire_link cap p o_p m_p lc) as [[mp lp]|] eqn:FLp; [|discriminate].
+    cbn [option_map fst snd] in Fp; injection Fp as <- <-.
+    destruct (fire_local o_q m_q) as [mq|] eqn:FLq; [|discriminate].
+    cbn [option_map fst snd] in Fq; injection Fq as <- <-.
+    exists (update c lp ls); split; [reflexivity|].
+    rewrite Lc, FLp; reflexivity.
+  - destruct (fire_local o_p m_p) as [mp|] eqn:FLp; [|discriminate].
+    cbn [option_map fst snd] in Fp; injection Fp as <- <-.
+    destruct (lookup d ls) as [ld|] eqn:Ld; [|discriminate].
+    destruct (fire_link cap q o_q m_q ld) as [[mq lq]|] eqn:FLq; [|discriminate].
+    cbn [option_map fst snd] in Fq; injection Fq as <- <-.
+    exists (update d lq ls); split; reflexivity.
+  - destruct (fire_local o_p m_p) as [mp|] eqn:FLp; [|discriminate].
+    cbn [option_map fst snd] in Fp; injection Fp as <- <-.
+    destruct (fire_local o_q m_q) as [mq|] eqn:FLq; [|discriminate].
+    cbn [option_map fst snd] in Fq; injection Fq as <- <-.
+    exists ls; split; reflexivity.
+Qed.
+
+Lemma mstep_diamond : forall cap s p q a b, p <> q ->
+  mstep cap s p = Some a -> mstep cap s q = Some b ->
+  exists d, mstep cap a q = Some d /\ mstep cap b p = Some d.
+Proof.
+  intros cap [pes ls] p q a b Hpq Hp Hq; unfold mstep in Hp, Hq; cbn [fst snd] in Hp, Hq.
+  destruct (nth_error pes p) as [[[|o_p r_p] m_p]|] eqn:Np; try discriminate.
+  destruct (nth_error pes q) as [[[|o_q r_q] m_q]|] eqn:Nq; try discriminate.
+  destruct (fire cap p o_p m_p ls) as [[mp lsp]|] eqn:Fp; [|discriminate].
+  destruct (fire cap q o_q m_q ls) as [[mq lsq]|] eqn:Fq; [|discriminate].
+  cbn [option_map fst snd] in Hp, Hq; injection Hp as <-; injection Hq as <-.
+  destruct (fire_comm cap p q o_p o_q m_p m_q ls mp lsp mq lsq Hpq Fp Fq) as [ls' [H1 H2]].
+  exists (replace q (r_q, mq) (replace p (r_p, mp) pes), ls'); split;
+    unfold mstep; cbn [fst snd].
+  - rewrite (nth_replace_other pes p q _ Hpq), Nq; cbv beta iota; rewrite H1; reflexivity.
+  - rewrite (nth_replace_other pes q p _ (not_eq_sym Hpq)), Np; cbv beta iota; rewrite H2.
+    cbn [option_map fst snd].
+    rewrite replace_comm by exact Hpq; reflexivity.
+Qed.
+
+Lemma strip : forall cap n s t, nsteps cap n s t -> terminal cap t ->
+  forall i s', mstep cap s i = Some s' -> exists n', n = S n' /\ nsteps cap n' s' t.
+Proof.
+  intros cap n s t H; induction H as [s|n s j a t Hj Hn IH]; intros Ht i s' Hi.
+  - rewrite Ht in Hi; discriminate.
+  - destruct (Nat.eq_dec i j) as [<-|Hij].
+    + rewrite Hi in Hj; injection Hj as <-; exists n; split; [reflexivity | exact Hn].
+    + destruct (mstep_diamond cap s i j s' a Hij Hi Hj) as [d [Hd1 Hd2]].
+      destruct (IH Ht i d Hd2) as [n' [-> Hn']].
+      exists (S n'); split; [reflexivity | exact (nsteps_step cap n' s' j d t Hd1 Hn')].
+Qed.
+
+(** If some execution of [n] steps ends in a terminal state [t], then every
+    execution of [m] steps has [m <= n] and can only continue to [t], in
+    exactly [n - m] more steps. *)
+Lemma nsteps_confluent : forall cap m s u, nsteps cap m s u ->
+  forall n t, nsteps cap n s t -> terminal cap t -> m <= n /\ nsteps cap (n - m) u t.
+Proof.
+  intros cap m s u H; induction H as [s|m s i s' u Hi Hm IH]; intros n t Hn Ht.
+  - rewrite Nat.sub_0_r; split; [lia | exact Hn].
+  - destruct (strip cap n s t Hn Ht i s' Hi) as [n' [-> Hn']].
+    destruct (IH n' t Hn' Ht) as [Hle Hrest]; split; [lia | exact Hrest].
+Qed.
+
+Lemma nsteps_terminal : forall cap n t s, nsteps cap n t s -> terminal cap t -> t = s.
+Proof.
+  intros cap n t s H Ht; destruct H as [|n t i t' s Hi _]; [reflexivity|].
+  rewrite Ht in Hi; discriminate.
+Qed.
+
+(** An execution with capacity-1 channels is an execution under any
+    capacities of at least 1. *)
+Definition one : chan -> nat := fun _ => 1.
+
+Lemma fire_link_lift : forall cap i o m l r, (forall c, 1 <= cap c) ->
+  fire_link one i o m l = Some r -> fire_link cap i o m l = Some r.
+Proof.
+  intros cap i o m [[ext sent] q] r Hcap H; destruct o as [a e|c a|c a];
+    cbn [fire_link] in *; try exact H.
+  destruct (Nat.ltb (List.length q) (one c)) eqn:E1.
+  - assert (E2 : Nat.ltb (List.length q) (cap c) = true).
+    { apply Nat.ltb_lt in E1; apply Nat.ltb_lt; specialize (Hcap c); unfold one in E1; lia. }
+    rewrite E2; exact H.
+  - rewrite andb_false_r in H; discriminate.
+Qed.
+
+Lemma mstep_lift : forall cap s i s', (forall c, 1 <= cap c) ->
+  mstep one s i = Some s' -> mstep cap s i = Some s'.
+Proof.
+  intros cap [pes ls] i s' Hcap H; unfold mstep in *; cbn [fst snd] in *.
+  destruct (nth_error pes i) as [[[|o rest] m]|]; try discriminate; cbv beta iota in H |- *.
+  unfold fire in *; destruct (op_chan o) as [c|]; [|exact H].
+  destruct (lookup c ls) as [l|]; [|discriminate].
+  destruct (fire_link one i o m l) as [r|] eqn:F; [|discriminate].
+  rewrite (fire_link_lift cap i o m l r Hcap F); exact H.
+Qed.
+
+Lemma nsteps_lift : forall cap n s t, (forall c, 1 <= cap c) ->
+  nsteps one n s t -> nsteps cap n s t.
+Proof.
+  intros cap n s t Hcap H; induction H as [s|n s i s' t Hi Hn IH]; [constructor|].
+  exact (nsteps_step cap n s i s' t (mstep_lift cap s i s' Hcap Hi) IH).
+Qed.
+
+Lemma nsteps_trans : forall cap n m s t u,
+  nsteps cap n s t -> nsteps cap m t u -> nsteps cap (n + m) s u.
+Proof.
+  intros cap n m s t u H; induction H as [s|n s i s' t Hi Hn IH]; intros Hm; [exact Hm|].
+  exact (nsteps_step cap (n + m) s i s' u Hi (IH Hm)).
+Qed.
+
+(** --- Round-robin execution ---------------------------------------------- *)
+
+(** Run PE [i] until it blocks or finishes. *)
+Fixpoint run_pe (cap : chan -> nat) (i fuel : nat) (st : pe_state) (ls : links)
+    : pe_state * links :=
+  match fuel with
+  | 0 => (st, ls)
+  | S fuel' =>
+      match fst st with
+      | [] => (st, ls)
+      | o :: rest =>
+          match fire cap i o (snd st) ls with
+          | Some (m', ls') => run_pe cap i fuel' (rest, m') ls'
+          | None => (st, ls)
+          end
+      end
+  end.
+
+Fixpoint sweep (cap : chan -> nat) (i : nat) (pes : list pe_state) (ls : links)
+    : list pe_state * links :=
+  match pes with
+  | [] => ([], ls)
+  | st :: rest =>
+      let r := run_pe cap i (List.length (fst st)) st ls in
+      let r' := sweep cap (S i) rest (snd r) in
+      (fst r :: fst r', snd r')
+  end.
+
+Definition pending (pes : list pe_state) : nat :=
+  fold_right (fun st n => List.length (fst st) + n) 0 pes.
+
+(** Each sweep that makes progress consumes an operation, so fuel
+    [pending + 1] reaches a sweep without progress. *)
+Fixpoint rounds (cap : chan -> nat) (fuel : nat) (s : machine) : machine :=
+  match fuel with
+  | 0 => s
+  | S fuel' =>
+      let s' := sweep cap 0 (fst s) (snd s) in
+      if Nat.eqb (pending (fst s')) (pending (fst s)) then s' else rounds cap fuel' s'
+  end.
+
+Lemma nth_error_middle : forall (pre post : list pe_state) x,
+  nth_error (pre ++ x :: post) (List.length pre) = Some x.
+Proof. induction pre as [|y pre IH]; intros post x; cbn; [reflexivity | apply IH]. Qed.
+
+Lemma replace_middle : forall pre post x y,
+  replace (List.length pre) y (pre ++ x :: post) = pre ++ y :: post.
+Proof. induction pre as [|z pre IH]; intros post x y; cbn; [reflexivity | f_equal; apply IH]. Qed.
+
+Lemma run_pe_sound : forall cap fuel pre post st ls,
+  exists n, nsteps cap n (pre ++ st :: post, ls)
+    (pre ++ fst (run_pe cap (List.length pre) fuel st ls) :: post,
+     snd (run_pe cap (List.length pre) fuel st ls)).
+Proof.
+  intros cap fuel pre post; induction fuel as [|fuel IH]; intros [code m] ls;
+    cbn [run_pe fst snd].
+  - exists 0; constructor.
+  - destruct code as [|o rest]; [exists 0; constructor|].
+    destruct (fire cap (List.length pre) o m ls) as [[m' ls']|] eqn:F; [|exists 0; constructor].
+    destruct (IH (rest, m') ls') as [n Hn]; exists (S n).
+    apply (nsteps_step cap n _ (List.length pre) (pre ++ (rest, m') :: post, ls')); [|exact Hn].
+    unfold mstep; cbn [fst snd]; rewrite nth_error_middle; cbv beta iota; rewrite F.
+    cbn [option_map fst snd].
+    rewrite replace_middle; reflexivity.
+Qed.
+
+Lemma sweep_sound : forall cap pes pre ls,
+  exists n, nsteps cap n (pre ++ pes, ls)
+    (pre ++ fst (sweep cap (List.length pre) pes ls), snd (sweep cap (List.length pre) pes ls)).
+Proof.
+  intros cap pes; induction pes as [|st rest IH]; intros pre ls; cbn [sweep fst snd].
+  - exists 0; constructor.
+  - set (r := run_pe cap (List.length pre) (List.length (fst st)) st ls).
+    destruct (run_pe_sound cap (List.length (fst st)) pre rest st ls) as [n1 H1]; fold r in H1.
+    destruct (IH (pre ++ [fst r]) (snd r)) as [n2 H2].
+    rewrite length_app, Nat.add_1_r, <- !app_assoc in H2; cbn [List.length app] in H2.
+    exists (n1 + n2); exact (nsteps_trans cap n1 n2 _ _ _ H1 H2).
+Qed.
+
+Lemma rounds_sound : forall cap fuel s, exists n, nsteps cap n s (rounds cap fuel s).
+Proof.
+  intros cap fuel; induction fuel as [|fuel IH]; intros [pes ls]; cbn [rounds fst snd].
+  - exists 0; constructor.
+  - destruct (sweep_sound cap pes [] ls) as [n1 H1]; cbn [app List.length] in H1.
+    rewrite <- surjective_pairing in H1.
+    destruct (Nat.eqb (pending (fst (sweep cap 0 pes ls))) (pending pes));
+      [exists n1; exact H1|].
+    destruct (IH (sweep cap 0 pes ls)) as [n2 H2].
+    exists (n1 + n2); exact (nsteps_trans cap n1 n2 _ _ _ H1 H2).
+Qed.
+
+Definition drained (ls : links) : bool :=
+  forallb (fun e => match snd e with (_, _, []) => true | _ => false end) ls.
+
+(** Every PE has run all its code and no element is left in a channel. *)
+Definition finished (s : machine) : bool :=
+  (Nat.eqb (pending (fst s)) 0 && drained (snd s))%bool.
+
+Lemma pending_zero : forall pes i st,
+  pending pes = 0 -> nth_error pes i = Some st -> fst st = [].
+Proof.
+  induction pes as [|[c m] pes IH]; intros [|i] st H N; cbn in *; try discriminate.
+  - injection N as <-; destruct c; [reflexivity | discriminate].
+  - apply (IH i st); [unfold pending in *; lia | exact N].
+Qed.
+
+Lemma finished_terminal : forall cap s, finished s = true -> terminal cap s.
+Proof.
+  intros cap [pes ls] H i; unfold finished in H; cbn [fst snd] in H.
+  apply andb_prop in H as [H _]; apply Nat.eqb_eq in H.
+  unfold mstep; cbn [fst].
+  destruct (nth_error pes i) as [[c m]|] eqn:N; [|reflexivity].
+  pose proof (pending_zero pes i (c, m) H N) as E; cbn in E; subst c; reflexivity.
+Qed.
+
+(** If an execution with capacity-1 channels finishes, then under any
+    capacities of at least 1 every execution reaches that same final state:
+    none deadlocks, none runs longer, and none ends elsewhere. *)
+Theorem schedule_independent : forall s0 s n, nsteps one n s0 s -> finished s = true ->
+  forall cap, (forall c, 1 <= cap c) ->
+  nsteps cap n s0 s /\
+  forall m t, nsteps cap m s0 t -> m <= n /\ nsteps cap (n - m) t s.
+Proof.
+  intros s0 s n H Hf cap Hcap.
+  pose proof (nsteps_lift cap n s0 s Hcap H) as Hc; split; [exact Hc|].
+  intros m t Ht; exact (nsteps_confluent cap m s0 t Ht n s Hc (finished_terminal cap s Hf)).
+Qed.
+
+(** --- From kernels to machines ------------------------------------------- *)
+
+Definition succeeds {A} (o : option A) : bool := match o with Some _ => true | None => false end.
+
+Definition axis_values (e : expression) : option (list nat) :=
+  match e with
+  | Range lo None None => option_map (fun a => [a]) (nat_literal lo)
+  | Range lo (Some hi) None =>
+      obind (nat_literal lo) (fun a => option_map (fun b => seq a (b - a)) (nat_literal hi))
+  | _ => None
+  end.
+
+Definition grid_sites (g : subgrid) : option (list (nat * nat)) :=
+  obind (axis_values (xrange g)) (fun xs =>
+  option_map (fun ys => list_prod xs ys) (axis_values (yrange g))).
+
+Definition field_length (fs : list field) (id : identifier) : option nat :=
+  match find (fun f => id_eqb (field_id f) id) fs with
+  | Some (Field (Array (Scalar _) [n]) _ _) => nat_literal n
+  | _ => None
+  end.
+
+Definition int_literal (e : expression) : option Z :=
+  match e with Constant I32 (Integer z) => Some z | _ => None end.
+
+Definition at_site (p q : nat * nat) : bool :=
+  (Nat.eqb (fst p) (fst q) && Nat.eqb (snd p) (snd q))%bool.
+
+Fixpoint index_of (p : nat * nat) (sites : list (nat * nat)) : option nat :=
+  match sites with
+  | [] => None
+  | q :: rest => if at_site p q then Some 0 else option_map S (index_of p rest)
+  end.
+
+Definition shift (p : nat * nat) (dx dy : Z) : option (nat * nat) :=
+  let x := (Z.of_nat (fst p) + dx)%Z in
+  let y := (Z.of_nat (snd p) + dy)%Z in
+  if (Z.leb 0 x && Z.leb 0 y)%bool then Some (Z.to_nat x, Z.to_nat y) else None.
+
+Definition kernel_fields (k : kernel) : list field :=
+  flat_map (fun b => match b with Place _ _ fs => fs | _ => [] end) (blocks k).
+
+Definition kernel_phases (k : kernel) : list (list block) :=
+  flat_map (fun b => match b with Phase body => [body] | _ => [] end) (blocks k).
+
+Definition place_sites (k : kernel) : list (nat * nat) :=
+  flat_map (fun b =>
+    match b with
+    | Place _ g _ => match grid_sites g with Some s => s | None => [] end
+    | _ => []
+    end) (blocks k).
+
+Definition grid_contains (p : nat * nat) (g : subgrid) : bool :=
+  match grid_sites g with
+  | Some sites => existsb (at_site p) sites
+  | None => false
+  end.
+
+(** The machine runs kernels with one Place block and phases made of Dataflow
+    and Compute blocks over literal grids, with at most one compute per PE
+    and phase. *)
+Definition kernel_ok (k : kernel) : bool :=
+  (Nat.eqb (List.length (filter (fun b => match b with Place _ _ _ => true | _ => false end)
+                      (blocks k))) 1 &&
+   forallb (fun b =>
+     match b with
+     | Place _ g _ => succeeds (grid_sites g)
+     | Phase body => (forallb (fun b' =>
+         match b' with
+         | Compute _ g _ | Dataflow _ g _ => succeeds (grid_sites g)
+         | _ => false
+         end) body &&
+         forallb (fun p => Nat.leb (List.length (computes_where (grid_contains p) body)) 1)
+           (place_sites k))%bool
+     | _ => false
+     end) (blocks k))%bool.
+
+(** Statements of the Compute blocks of one phase that run on PE [p]. *)
+Definition site_statements (body : list block) (p : nat * nat) : list statement :=
+  flat_map snd (computes_where (grid_contains p) body).
+
+Definition phase_decls (body : list block) : list (subgrid * stream_decl) :=
+  flat_map (fun b => match b with Dataflow _ g ss => map (fun d => (g, d)) ss | _ => [] end) body.
+
+Definition decl_offset (d : stream_decl) : option (Z * Z) :=
+  match source d with
+  | Relative dx dy _ =>
+      obind (int_literal dx) (fun a => option_map (fun b => (a, b)) (int_literal dy))
+  | _ => None
+  end.
+
+Definition decl_extent (d : stream_decl) : option (option nat) :=
+  match stream_type d with
+  | Stream _ None => Some None
+  | Stream _ (Some e) => option_map Some (nat_literal e)
+  | _ => None
+  end.
+
+(** Position and offset of the first declaration of stream [s]. *)
+Fixpoint find_decl (s : identifier) (j : nat) (ds : list (subgrid * stream_decl))
+    : option (nat * (Z * Z)) :=
+  match ds with
+  | [] => None
+  | gd :: rest =>
+      if id_eqb (stream_id (snd gd)) s then option_map (fun off => (j, off)) (decl_offset (snd gd))
+      else find_decl s (S j) rest
+  end.
+
+(** One channel per PE of the declaration's Dataflow grid whose target is a PE. *)
+Definition decl_channels (sites : list (nat * nat)) (n j : nat) (gd : subgrid * stream_decl)
+    : option links :=
+  obind (decl_offset (snd gd)) (fun off =>
+  obind (decl_extent (snd gd)) (fun ext =>
+  option_map (flat_map (fun p =>
+      match shift p (fst off) (snd off) with
+      | Some q =>
+          match index_of p sites, index_of q sites with
+          | Some ip, Some iq => [((n, j, ip, iq), (ext, 0, []))]
+          | _, _ => []
+          end
+      | None => []
+      end)) (grid_sites (fst gd)))).
+
+Definition numbered {A} (xs : list A) : list (nat * A) := combine (seq 0 (List.length xs)) xs.
+
+Definition kernel_channels (k : kernel) (sites : list (nat * nat)) : option links :=
+  option_map (@List.concat _) (traverse (fun nb =>
+    option_map (@List.concat _) (traverse (fun jd => decl_channels sites (fst nb) (fst jd) (snd jd))
+      (numbered (phase_decls (snd nb)))))
+  (numbered (kernel_phases k))).
+
+Definition compile_stmt (fs : list field) (sites : list (nat * nat)) (n : nat)
+    (ds : list (subgrid * stream_decl)) (p : nat * nat) (i : nat) (st : statement)
+    : option (list op) :=
+  match st with
+  | Assign dst src => option_map (fun a => [OAssign a src]) (address dst)
+  | Send (EVar arr) (EVar s) None =>
+      obind (find_decl s 0 ds) (fun jo =>
+      obind (shift p (fst (snd jo)) (snd (snd jo))) (fun q =>
+      obind (index_of q sites) (fun iq =>
+      option_map (fun len => map (fun e => OPut (n, fst jo, i, iq) (arr, e)) (seq 0 len))
+        (field_length fs arr))))
+  | Receive (EVar arr) (EVar s) None =>
+      obind (find_decl s 0 ds) (fun jo =>
+      obind (shift p (- fst (snd jo))%Z (- snd (snd jo))%Z) (fun q =>
+      obind (index_of q sites) (fun iq =>
+      option_map (fun len => map (fun e => OTake (n, fst jo, iq, i) (arr, e)) (seq 0 len))
+        (field_length fs arr))))
+  | _ => None
+  end.
+
+(** The program of PE [p], numbered [i]: its statements of every phase. *)
+Definition site_code (k : kernel) (sites : list (nat * nat)) (p : nat * nat) (i : nat)
+    : option (list op) :=
+  option_map (@List.concat op) (traverse (fun nb =>
+    option_map (@List.concat op)
+      (traverse (compile_stmt (kernel_fields k) sites (fst nb) (phase_decls (snd nb)) p i)
+        (site_statements (snd nb) p)))
+  (numbered (kernel_phases k))).
+
+Definition initial (k : kernel) (f : fabric) : option machine :=
+  if kernel_ok k then
+    let sites := place_sites k in
+    obind (traverse (fun ip =>
+        option_map (fun c => (c, f (fst (snd ip)) (snd (snd ip)))) (site_code k sites (snd ip) (fst ip)))
+      (numbered sites)) (fun pes =>
+    option_map (fun ls => (pes, ls)) (kernel_channels k sites))
+  else None.
+
+(** Round-robin execution; it fails on a deadlock or a leftover element. *)
+Definition run_with (cap : chan -> nat) (k : kernel) (f : fabric) : option machine :=
+  obind (initial k f) (fun s0 =>
+    let s := rounds cap (S (pending (fst s0))) s0 in
+    if finished s then Some s else None).
+
+(** What the host can read back: every external field on every PE, in field
+    order, then PE order (here x and f_twiddle). *)
+Definition host_view (k : kernel) (pes : list pe_state) : list (list V) :=
+  flat_map (fun fld =>
+    match external fld, field_length (kernel_fields k) (field_id fld) with
+    | true, Some n => map (fun st => map (snd st (field_id fld)) (seq 0 n)) pes
+    | _, _ => []
+    end) (kernel_fields k).
+
+Definition run_view (k : kernel) (f : fabric) : option (list (list V)) :=
+  option_map (fun s => host_view k (fst s)) (run_with one k f).
+
+(** [r] is a possible host result: some execution under capacities [cap]
+    reaches a state where no PE can step, and the host reads [r]. *)
+Definition outcome (cap : chan -> nat) (k : kernel) (f : fabric) (r : list (list V)) : Prop :=
+  exists s0 n t, initial k f = Some s0 /\ nsteps cap n s0 t /\ terminal cap t /\
+                 host_view k (fst t) = r.
+
+(** Theorems about [run_view] hold for every execution: when the round-robin
+    run succeeds, its result is the only outcome under any capacities of at
+    least 1, and it is an outcome. *)
+Theorem outcome_unique : forall k f r, run_view k f = Some r ->
+  forall cap, (forall c, 1 <= cap c) -> forall r', outcome cap k f r' <-> r' = r.
+Proof.
+  intros k f r Hr cap Hcap r'.
+  unfold run_view, run_with in Hr.
+  destruct (initial k f) as [s0|] eqn:Hi; [|discriminate]; cbn [obind] in Hr.
+  destruct (rounds_sound one (S (pending (fst s0))) s0) as [n Hn].
+  destruct (finished (rounds one (S (pending (fst s0))) s0)) eqn:Hf; [|discriminate].
+  cbn [option_map] in Hr; injection Hr as <-.
+  destruct (schedule_independent s0 _ n Hn Hf cap Hcap) as [Hc Hall].
+  split.
+  - intros (s0' & m & t & Hi' & Hm & Ht & <-).
+    rewrite Hi in Hi'; injection Hi' as <-.
+    destruct (Hall m t Hm) as [_ Hrest].
+    rewrite (nsteps_terminal cap (n - m) t _ Hrest Ht); reflexivity.
+  - intros ->; exists s0, n, (rounds one (S (pending (fst s0))) s0).
+    repeat split; [exact Hi | exact Hc | exact (finished_terminal cap _ Hf)].
+Qed.
+
+Corollary outcomes_agree : forall k k' f r cap cap',
+  run_view k f = Some r -> run_view k' f = Some r ->
+  (forall c, 1 <= cap c) -> (forall c, 1 <= cap' c) ->
+  forall a b, outcome cap k f a -> outcome cap' k' f b -> a = b.
+Proof.
+  intros k k' f r cap cap' Hk Hk' Hc Hc' a b Ha Hb.
+  rewrite (proj1 (outcome_unique k f r Hk cap Hc a) Ha).
+  rewrite (proj1 (outcome_unique k' f r Hk' cap' Hc' b) Hb); reflexivity.
+Qed.
+
+End Machine.
+End Bounded.

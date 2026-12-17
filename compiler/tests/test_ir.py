@@ -720,7 +720,7 @@ class RocqTest(unittest.TestCase):
         work = COMPILER / ".work"
         work.mkdir(exist_ok=True)
         cls.dir = Path(tempfile.mkdtemp(prefix="test_ir.", dir=work))
-        for name in ("SpadaIR", "ReduceSpec", "SpadaDataflow", "ChainReduce", "ChainReduceVariant",
+        for name in ("SpadaIR", "SpadaSemantics", "ReduceSpec", "SpadaDataflow", "ChainReduce", "ChainReduceVariant",
                      "SpadaRaces", "SpadaDeadlock"):
             shutil.copy(VERIF / f"{name}.v", cls.dir)
             cls.rocq(f"{name}.v")
@@ -759,7 +759,7 @@ class RocqTest(unittest.TestCase):
                  "From SpatialCSL Require Import SpadaIR SpadaDataflow SpadaRaces SpadaDeadlock.",
                  "Import ListNotations Spada.",
                  "#[local] Instance unit_ops : data_ops unit := "
-                 "DataOps unit (fun _ _ _ => tt) (fun _ _ => tt) (fun _ _ _ => tt)."]
+                 "DataOps unit (fun _ _ _ => tt) (fun _ _ => tt) (fun _ _ _ => tt) (fun _ => tt)."]
         for n, (k, shape) in enumerate(((split_summa(), SHAPE), (split_summa((3, 2, 4)), (3, 2, 4)),
                                         (chain(), SHAPE), (summa("cached"), SHAPE), (clobber(), SHAPE),
                                         (foreach_kernel(), SHAPE))):

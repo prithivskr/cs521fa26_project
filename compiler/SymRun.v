@@ -75,6 +75,7 @@ Variable h : V -> W.
 Hypothesis h_binary : forall op x y, h (data_binary op x y) = data_binary op (h x) (h y).
 Hypothesis h_literal : forall t l, h (data_literal t l) = data_literal t l.
 Hypothesis h_fma : forall x y z, h (data_fma x y z) = data_fma (h x) (h y) (h z).
+Hypothesis h_neg : forall x, h (data_neg x) = data_neg (h x).
 
 Definition vmap (v : @val V) : @val W := match v with VZ z => VZ z | VD x => VD (h x) end.
 Definition ER (e : @env V) (e' : @env W) := forall i, e' i = option_map vmap (e i).
@@ -87,23 +88,27 @@ Definition orel {A B} (R : A -> B -> Prop) (o : option A) (o' : option B) :=
 Lemma eval_hom m m' e e' : MR m m' -> ER e e' ->
   forall x, eval m' e' x = option_map vmap (eval m e x).
 Proof.
-  intros Hm He. fix go 1. intros x.
-  destruct x as [i|t l|q v|op a|a op b|a c b|a b c|arr ix|lo hi st]; cbn [eval].
+  intros Hm He. unfold eval. fix go 1. intros x.
+  destruct x as [i|t l|q v|op a|a op b|a c b|a b c|arr ix|lo hi st]; cbn [eval_with].
   - rewrite He. destruct (e i) as [v|]; [reflexivity|]. rewrite Hm.
     destruct (m i) as [|v [|]]; reflexivity.
   - destruct (is_float t); [simpl; rewrite h_literal; reflexivity|destruct l; reflexivity].
   - destruct v; reflexivity.
-  - destruct op; try reflexivity. rewrite (go a). destruct (eval m e a) as [[z|d]|]; reflexivity.
-  - rewrite (go a), (go b).
+  - destruct op; cbn [eval_with]; try reflexivity. rewrite (go a).
+    fold (@eval V DV m e a). destruct (eval m e a) as [[z|d]|]; cbn; [reflexivity| |reflexivity].
+    rewrite h_neg; reflexivity.
+  - rewrite (go a), (go b). fold (@eval V DV m e a) (@eval V DV m e b).
     destruct (eval m e a) as [[u|u]|], (eval m e b) as [[w|w]|]; simpl; try reflexivity.
     + destruct (zbinary op u w); reflexivity.
     + rewrite h_binary; reflexivity.
-  - rewrite (go c). destruct (eval m e c) as [[z|z]|]; simpl; try reflexivity.
+  - rewrite (go c). fold (@eval V DV m e c). destruct (eval m e c) as [[z|z]|]; simpl; try reflexivity.
     destruct (z =? 0)%Z; apply go.
   - rewrite (go a), (go b), (go c).
+    fold (@eval V DV m e a) (@eval V DV m e b) (@eval V DV m e c).
     destruct (eval m e a) as [[|]|], (eval m e b) as [[|]|], (eval m e c) as [[|]|];
       simpl; try reflexivity. rewrite h_fma; reflexivity.
-  - destruct ix as [|i [|]]; try reflexivity. rewrite (go i).
+  - destruct ix as [|i [|]]; try reflexivity. cbn [eval_with]. rewrite (go i).
+    fold (@eval V DV m e i).
     destruct (eval m e i) as [[z|z]|]; simpl; try reflexivity.
     destruct (0 <=? z)%Z; [|reflexivity]. rewrite Hm, nth_error_map.
     destruct (nth_error (m arr) (Z.to_nat z)); reflexivity.
@@ -269,8 +274,8 @@ Lemma in_grid_hom g p : @in_grid W _ g p = @in_grid V _ g p.
 Proof. unfold in_grid; rewrite !in_range_hom; reflexivity. Qed.
 Lemma computes_at_hom bs p : @computes_at W _ bs p = @computes_at V _ bs p.
 Proof.
-  induction bs as [|b bs IH]; [reflexivity|]. cbn [computes_at flat_map].
-  destruct b; rewrite ?in_grid_hom; unfold computes_at in IH; rewrite IH; reflexivity.
+  induction bs as [|b bs IH]; [reflexivity|]. cbn [computes_at computes_where flat_map].
+  destruct b; rewrite ?in_grid_hom; unfold computes_at, computes_where in IH; rewrite IH; reflexivity.
 Qed.
 
 Definition TR (tk : @task V) (tk' : @task W) :=
@@ -557,7 +562,7 @@ Qed.
 Lemma computes_outside bs p : forallb block_ok bs = true -> ~ In p (grid_pes dims) -> computes_at bs p = [].
 Proof.
   intros Ok N; induction bs as [|b bs IH]; [reflexivity|]. cbn [forallb] in Ok.
-  apply andb_true_iff in Ok as [Ob Obs]. cbn [computes_at flat_map].
+  apply andb_true_iff in Ok as [Ob Obs]. cbn [computes_at computes_where flat_map].
   destruct b; try discriminate; try exact (IH Obs).
   unfold in_grid. destruct (in_range (xrange grid) (fst p)) eqn:X; [|exact (IH Obs)].
   destruct (in_range (yrange grid) (snd p)) eqn:Y; [|exact (IH Obs)].
@@ -581,31 +586,34 @@ End Grid.
 Lemma range_ok_hom {V W} `{data_ops V} `{data_ops W} (h : V -> W)
   (hb : forall op x y, h (data_binary op x y) = data_binary op (h x) (h y))
   (hl : forall t l, h (data_literal t l) = data_literal t l)
-  (hf : forall x y z, h (data_fma x y z) = data_fma (h x) (h y) (h z)) n r :
+  (hf : forall x y z, h (data_fma x y z) = data_fma (h x) (h y) (h z))
+  (hn : forall x, h (data_neg x) = data_neg (h x)) n r :
   @range_ok W _ n r = @range_ok V _ n r.
 Proof.
   unfold range_ok, zc. destruct r as [| | | | | | | |lo [hi|] st];
-    rewrite !(eval_z_closed h hb hl hf); reflexivity.
+    rewrite !(eval_z_closed h hb hl hf hn); reflexivity.
 Qed.
 Lemma block_ok_hom {V W} `{data_ops V} `{data_ops W} (h : V -> W)
   (hb : forall op x y, h (data_binary op x y) = data_binary op (h x) (h y))
   (hl : forall t l, h (data_literal t l) = data_literal t l)
-  (hf : forall x y z, h (data_fma x y z) = data_fma (h x) (h y) (h z)) dims b :
+  (hf : forall x y z, h (data_fma x y z) = data_fma (h x) (h y) (h z))
+  (hn : forall x, h (data_neg x) = data_neg (h x)) dims b :
   @block_ok W _ dims b = @block_ok V _ dims b.
 Proof.
   destruct b; try reflexivity; cbn [block_ok].
-  rewrite !(range_ok_hom h hb hl hf); reflexivity.
+  rewrite !(range_ok_hom h hb hl hf hn); reflexivity.
 Qed.
 Lemma forallb_ext' {A} (f g : A -> bool) l : (forall x, f x = g x) -> forallb f l = forallb g l.
 Proof. intros H; induction l as [|a l IH]; [reflexivity|cbn; rewrite H, IH; reflexivity]. Qed.
 Lemma top_ok_hom {V W} `{data_ops V} `{data_ops W} (h : V -> W)
   (hb : forall op x y, h (data_binary op x y) = data_binary op (h x) (h y))
   (hl : forall t l, h (data_literal t l) = data_literal t l)
-  (hf : forall x y z, h (data_fma x y z) = data_fma (h x) (h y) (h z)) dims b :
+  (hf : forall x y z, h (data_fma x y z) = data_fma (h x) (h y) (h z))
+  (hn : forall x, h (data_neg x) = data_neg (h x)) dims b :
   @top_ok W _ dims b = @top_ok V _ dims b.
 Proof.
   destruct b; try reflexivity; cbn [top_ok].
-  apply forallb_ext'; intros; apply (block_ok_hom h hb hl hf).
+  apply forallb_ext'; intros; apply (block_ok_hom h hb hl hf hn).
 Qed.
 Lemma run_phased_pc_outside {V} `{data_ops V} k order : forall p ms pc sto ms' pc' sto',
   ~ In p order -> run_phased k order ms pc sto = Some (ms', pc', sto') -> pc' p = pc p.
@@ -628,11 +636,12 @@ Inductive sym :=
  | SIn (p : pe) (f : identifier) (n : nat)  (** initial scratch cell *)
  | SU (p : pe) (f : string) (n : nat)       (** input cell [u p f n] *)
  | SK (bits : Z)                            (** F32 literal *)
- | SOp (op : binary) (x y : sym).
+ | SOp (op : binary) (x y : sym)
+ | SNeg (x : sym).
 
 #[local] Instance sym_ops : data_ops sym :=
   DataOps sym SOp (fun _ l => SK (literal_bits l))
-    (fun a b c => SOp Plus a (SOp Times b c)).
+    (fun a b c => SOp Plus a (SOp Times b c)) SNeg.
 
 Section Interp.
 Variables (u : pe -> string -> nat -> R) (S : pe -> identifier -> nat -> R).
@@ -642,6 +651,7 @@ Fixpoint interp (x : sym) : R :=
   | SU p f n => u p f n
   | SK bits => real_bits bits
   | SOp op x y => real_binary op (interp x) (interp y)
+  | SNeg x => Ropp (interp x)
   end.
 End Interp.
 
@@ -752,11 +762,11 @@ Proof.
   assert (TopR : forall p, ~ In p (grid_pes g) -> @pe_program _ real_ops k p = Some []).
   { intros p P. apply (tasks_outside g); [|exact P]. rewrite <- Top. apply forallb_ext'; intros b.
     exact (top_ok_hom (interp (fun _ _ _ => 0%R) (fun _ _ _ => 0%R))
-             (fun _ _ _ => eq_refl) (fun _ _ => eq_refl) (fun _ _ _ => eq_refl) g b). }
+             (fun _ _ _ => eq_refl) (fun _ _ => eq_refl) (fun _ _ _ => eq_refl) (fun _ => eq_refl) g b). }
   refine (conj Shape (conj _ (conj TopR (conj Race (deadlock_intro k Dl))))).
   intros u S.
   pose proof (run_phased_hom (interp u S) (fun _ _ _ => eq_refl) (fun _ _ => eq_refl)
-    (fun _ _ _ => eq_refl) k sched (init_memory (SK 0) abi k SU SIn) (fun _ => 0%nat) (fun _ => [])
+    (fun _ _ _ => eq_refl) (fun _ => eq_refl) k sched (init_memory (SK 0) abi k SU SIn) (fun _ => 0%nat) (fun _ => [])
     (init_memory 0%R abi k u S) (fun _ => 0%nat) (fun _ => [])) as R.
   unfold sym_run in Run. rewrite Run in R.
   specialize (R (conj (initial_rel abi k u S) (conj (fun _ => eq_refl) (fun _ => eq_refl)))).
@@ -767,7 +777,7 @@ Proof.
   - intros p. destruct (in_dec pe_dec p (grid_pes g)) as [P|P].
     + pose proof (proj1 (forallb_forall _ _) Tasks p P) as T. cbv beta in T. unfold sym_tasks in T.
       pose proof (pe_program_hom (interp u S) (fun _ _ _ => eq_refl) (fun _ _ => eq_refl)
-        (fun _ _ _ => eq_refl) k p) as Th.
+        (fun _ _ _ => eq_refl) (fun _ => eq_refl) k p) as Th.
       destruct (@pe_program sym _ k p) as [ts|]; [|discriminate].
       destruct (@pe_program _ real_ops k p) as [ts'|]; [|contradiction].
       apply andb_true_iff in T as [T1 _]. apply Nat.eqb_eq in T1.

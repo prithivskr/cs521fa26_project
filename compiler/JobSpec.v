@@ -119,7 +119,7 @@ Definition literal_bits (l : literal) : Z :=
 
 #[local] Instance real_ops : data_ops R :=
   DataOps R real_binary (fun _ l => real_bits (literal_bits l))
-    (fun a b c => (a + b * c)%R).
+    (fun a b c => (a + b * c)%R) Ropp.
 
 Definition scalar_eqb (a b : scalar) : bool :=
   String.eqb (scalar_name a) (scalar_name b).
@@ -128,7 +128,7 @@ Definition grid_pes (g : nat * nat) : list pe :=
   flat_map (fun y => map (fun x => (Z.of_nat x, Z.of_nat y)) (seq 0 (fst g))) (seq 0 (snd g)).
 
 #[local] Instance unit_ops : data_ops unit :=
-  DataOps unit (fun _ _ _ => tt) (fun _ _ => tt) (fun _ _ _ => tt).
+  DataOps unit (fun _ _ _ => tt) (fun _ _ => tt) (fun _ _ _ => tt) (fun _ => tt).
 
 Definition places (k : kernel) :=
   flat_map (fun b => match b with Place _ g fs => [(g, fs)] | _ => [] end) (blocks k).

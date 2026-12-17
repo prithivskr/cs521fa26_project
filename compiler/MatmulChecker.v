@@ -146,14 +146,14 @@ Proof.
   assert (TopF : forallb (@top_ok R real_ops) (blocks k) = true).
   { rewrite <- Top. apply forallb_ext'; intros b.
     exact (top_ok_hom (interp (fun _ _ => 0%R) (fun _ _ => 0%R) (fun _ _ _ => 0%R))
-             (fun _ _ _ => eq_refl) (fun _ _ => eq_refl) (fun _ _ _ => eq_refl) b). }
+             (fun _ _ _ => eq_refl) (fun _ _ => eq_refl) (fun _ _ _ => eq_refl) (fun _ => eq_refl) b). }
   apply andb_true_iff in FShape as [FShapeAB FShapeC].
   apply andb_true_iff in FShapeAB as [FShapeA FShapeB].
   refine (conj FShapeA (conj FShapeB (conj FShapeC _))).
   split; [|split; [|split]].
   - intros A B S.
     pose proof (run_phased_hom (interp A B S) (fun _ _ _ => eq_refl) (fun _ _ => eq_refl)
-      (fun _ _ _ => eq_refl) k sched (sym_initial mt kt nt k) (fun _ => 0) (fun _ => [])
+      (fun _ _ _ => eq_refl) (fun _ => eq_refl) k sched (sym_initial mt kt nt k) (fun _ => 0) (fun _ => [])
       (initial mt kt nt k A B S) (fun _ => 0) (fun _ => [])) as R.
     unfold run_sym in Run. rewrite Run in R.
     destruct (@run_phased _ real_ops k sched (initial mt kt nt k A B S) (fun _ => 0) (fun _ => []))
@@ -164,7 +164,7 @@ Proof.
     + intros p. destruct (in_dec pe_dec p pes) as [P|P].
       * pose proof (Done' p P) as D. unfold sym_tasks in D.
         pose proof (pe_program_hom (interp A B S) (fun _ _ _ => eq_refl) (fun _ _ => eq_refl)
-          (fun _ _ _ => eq_refl) k p) as T.
+          (fun _ _ _ => eq_refl) (fun _ => eq_refl) k p) as T.
         destruct (@pe_program sym _ k p) as [ts|]; [|discriminate].
         destruct (@pe_program _ real_ops k p) as [ts'|]; [|contradiction].
         exists ts'. split; [reflexivity|]. rewrite Rp, <- (Forall2_length T).
@@ -200,7 +200,11 @@ Definition lift3 (f : atom -> atom -> atom -> option atom) (x y z : option atom)
   match x, y, z with Some a, Some b, Some c => f a b c | _, _, _ => None end.
 Definition f32_ops : data_ops (option atom) :=
   DataOps (option atom) (fun op => lift2 (ReferenceArithmetic.binary_reference op))
-    ReferenceArithmetic.literal_reference (lift3 ReferenceArithmetic.fma_reference).
+    ReferenceArithmetic.literal_reference (lift3 ReferenceArithmetic.fma_reference)
+    (fun x => match x with
+              | Some a => ReferenceArithmetic.unary_reference Negative a
+              | None => None
+              end).
 Definition bits_atom (l : list Z) (n : nat) := Some (Atom F32 (nth n l 0%Z)).
 Definition execute (mt kt nt : nat) (k : kernel) (sched : list pe) (a b : list Z) (fill : Z)
   : option (list Z) :=

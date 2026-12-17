@@ -111,7 +111,7 @@ Lemma program_shape {V} `{data_ops V} : forall v K i, 2 <= K -> i < K ->
 Proof.
   intros v K i HK Hi. unfold pe_program.
   destruct v; cbn [kernel ChainReduce.kernel ChainReduceRecvFirst.kernel blocks streams_of
-    phase_tasks flat_map app]; unfold phase_task, computes_at;
+    phase_tasks flat_map app]; unfold phase_task, computes_at, computes_where;
     cbn [forallb flat_block flat_map app streams_of];
     rewrite in_grid_row, in_grid_at, in_grid_odd, in_grid_even, in_grid_root by lia;
     unfold role_body, odd_pe, even_pe; rewrite <- Nat.negb_even;
@@ -212,7 +212,7 @@ Lemma chan_east K m e body : 1 <= K ->
     (Select (EVar (named "red")) (Binary (Binary (int (Z.of_nat K - 1)) Modulo (int 2)) Equal (int 0)) (EVar (named "blue")))
   = Some (link (east_color K) (K - 1)).
 Proof.
-  intros L. unfold int; cbn [chan_of]. unfold eval_z; cbn [eval is_float]. unfold zbinary; cbn [option_map].
+  intros L. unfold int; cbn [chan_of]. unfold eval_z; cbn [eval eval_with is_float]. unfold zbinary; cbn [option_map].
   replace (Z.of_nat K - 1)%Z with (Z.of_nat (K - 1) - 0)%Z by lia.
   rewrite (zparity (K - 1) 0) by lia. unfold east_color; simpl Z.even; cbv iota.
   destruct (Nat.even (K - 1)); reflexivity.

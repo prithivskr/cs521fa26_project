@@ -205,9 +205,9 @@ Qed.
 (** ** Reads depend on memory only pointwise *)
 Lemma eval_ext m1 m2 (e : @env V) : (forall y, m1 y = m2 y) -> forall x, eval m1 e x = eval m2 e x.
 Proof.
-  intros Hm. fix IH 1. intros x. destruct x; cbn [eval]; try reflexivity.
+  intros Hm. unfold eval. fix IH 1. intros x. destruct x; cbn [eval_with]; try reflexivity.
   - rewrite Hm; reflexivity.
-  - destruct op; try reflexivity. rewrite IH; reflexivity.
+  - destruct op; cbn [eval_with]; try reflexivity. rewrite IH; reflexivity.
   - rewrite !IH; reflexivity.
   - rewrite !IH; reflexivity.
   - rewrite !IH; reflexivity.
@@ -299,16 +299,16 @@ Lemma eval_local k z m1 m2 (e : @env V) x : expr_ok k x = true -> e k = Some (VZ
   (forall y, nth_error (m1 y) (Z.to_nat z) = nth_error (m2 y) (Z.to_nat z)) ->
   eval m1 e x = eval m2 e x.
 Proof.
-  intros Ok Ek Hc; induction x; cbn [eval]; cbn [expr_ok] in Ok;
+  intros Ok Ek Hc; unfold eval; induction x; cbn [eval_with]; cbn [expr_ok] in Ok;
     repeat rewrite andb_true_iff in Ok; try reflexivity.
   - unfold id_eqb in Ok; destruct (id_dec id k); [subst; rewrite Ek; reflexivity|discriminate].
-  - destruct op; try reflexivity. rewrite IHx by tauto; reflexivity.
+  - destruct op; cbn [eval_with]; try reflexivity. rewrite IHx by tauto; reflexivity.
   - rewrite IHx1, IHx2 by tauto; reflexivity.
   - rewrite IHx1, IHx2, IHx3 by tauto; reflexivity.
   - rewrite IHx1, IHx2, IHx3 by tauto; reflexivity.
   - destruct indices as [|[] [|]]; try discriminate.
     unfold id_eqb in Ok; destruct (id_dec id k); [subst|discriminate].
-    cbn [eval]; rewrite Ek. destruct (0 <=? z)%Z; [rewrite Hc|]; reflexivity.
+    cbn [eval_with]; rewrite Ek. destruct (0 <=? z)%Z; [rewrite Hc|]; reflexivity.
 Qed.
 
 Definition agree n (a b : @state V) := forall x,
@@ -347,7 +347,7 @@ Proof.
     destruct d; try discriminate. destruct indices as [|[] [|]]; try discriminate.
     cbn [map_stmt_ok] in Os; rewrite andb_true_iff in Os; destruct Os as [Oi Osrc].
     unfold id_eqb in Oi; destruct (id_dec id k); [subst|discriminate].
-    cbn [exec]. unfold eval_z; cbn [eval]. rewrite Ek.
+    cbn [exec]. unfold eval_z. rewrite !(eval_var _ _ _ _ Ek).
     rewrite (eval_local k z (mem a) (mem b) e src Osrc Ek) by (intros y; apply (Ag y)).
     destruct (eval (mem b) e src) as [[|v]|]; auto.
     rewrite (proj2 (Z.leb_le 0 z) Z0).
@@ -388,7 +388,7 @@ Proof.
   destruct d; try discriminate. destruct indices as [|[] [|]]; try discriminate.
   cbn [map_stmt_ok] in Os; rewrite andb_true_iff in Os; destruct Os as [Oi _].
   unfold id_eqb in Oi; destruct (id_dec id k); [subst|discriminate].
-  cbn [exec]. unfold eval_z; cbn [eval]. rewrite Ek.
+  cbn [exec]. unfold eval_z. rewrite !(eval_var _ _ _ _ Ek).
   destruct (eval (mem a) e src) as [[|v]|]; auto.
   replace (0 <=? z)%Z with false by (symmetry; apply Z.leb_gt; lia). reflexivity.
 Qed.
@@ -595,7 +595,7 @@ End Reorder.
 Lemma computes_ok {V : Type} `{data_ops V} bs p cs body : forallb ok_block bs = true ->
   In (cs, body) (@computes_at V _ bs p) -> ok_list body = true.
 Proof.
-  intros Ok Hin. unfold computes_at in Hin. apply in_flat_map in Hin as [b [Hb Hin]].
+  intros Ok Hin. unfold computes_at, computes_where in Hin. apply in_flat_map in Hin as [b [Hb Hin]].
   rewrite forallb_forall in Ok. specialize (Ok b Hb).
   destruct b; try contradiction. destruct (in_grid grid p); [|contradiction].
   destruct Hin as [Eq|[]]. injection Eq as <- <-. exact Ok.

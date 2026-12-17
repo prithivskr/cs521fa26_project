@@ -37,7 +37,8 @@ Open Scope list_scope.
 
 Module SpadaDeadlock.
 
-#[local] Instance unit_ops : data_ops unit := DataOps unit (fun _ _ _ => tt) (fun _ _ => tt) (fun _ _ _ => tt).
+#[local] Instance unit_ops : data_ops unit :=
+  DataOps unit (fun _ _ _ => tt) (fun _ _ => tt) (fun _ _ _ => tt) (fun _ => tt).
 
 (** ** Events and the rendezvous system *)
 Inductive event := ESend (c : chan) | ERecv (c : chan).

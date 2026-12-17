@@ -30,7 +30,7 @@ stdenvNoCC.mkDerivation {
   unpackPhase = ''
     runHook preUnpack
     mkdir sdk
-    tar -xzf "$src" -C sdk
+    tar --no-same-owner -xzf "$src" -C sdk
     runHook postUnpack
   '';
   sourceRoot = "sdk";
@@ -52,7 +52,7 @@ stdenvNoCC.mkDerivation {
     install -Dm444 -t "$libexec" ./*.sif
     install -Dm444 -t "$out/share/doc/cerebras-sdk" cerebras-software-eula.pdf sdk-gui-LICENSE.txt
     mkdir -p "$out/share/cerebras-sdk"
-    tar -xzf csl-extras-*.tar.gz -C "$out/share/cerebras-sdk"
+    tar --no-same-owner -xzf csl-extras-*.tar.gz -C "$out/share/cerebras-sdk"
     ln -s "$out/share/cerebras-sdk"/csl-extras-* "$out/share/cerebras-sdk/csl-extras"
 
     for tool in cslc cs_python csdb cs_readelf sdk_debug_shell; do
